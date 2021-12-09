@@ -5,11 +5,11 @@
 <!--2. Edit ./model/backbone_resnet.py, and go to Line 23, change "model_paths" according to the directory where those resnet models are-->
 
 ## Setup
-'''
+```
 python3 -m venv env
 source env/bin/activate
 pip install -r requirements.txt
-'''
+```
 
 For torch one should check which version to install according to the compatible cuda verison, and install separately.
 
@@ -21,32 +21,32 @@ For torch one should check which version to install according to the compatible 
 1. All common images and GTs will be saved to cfg.DATASET.DPATH_IMG and cfg.DATASET.DPATH_GT as set in config.yaml.
 	- Edit DPATH_IMG and DPATH_GT in seg_01_prepare.py to where the images and GTs are.
 	- Run
-	'''
+	```
 	python seg_01_prepare.py
-	'''
+	```
 
 2. The computed EDA will be saved to cfg.DPATH_SAVE/summary.csv. Change "cfg.DPATH_SAVE"in config.yaml if needed
-	'''
+	```
 	python seg_02_EDA.py -bands 1 2 3 -yaml config.yaml --show_random
-	'''
+	```
 
 3. Create list_test/train/val.txt from summary.csv.
-	'''
+	```
 	python seg_03_makeLists.py -yaml config.yaml -test_ids 0 5 -val_ids 2
-	'''
+	```
 
 4. Train: Currently support "deeplab", "unet", "ddcm", with backbone "resnet50", "resnet34", "resnet18", "resnet101"
 	Each experiment will automatically create a subfolder under cfg.DPATH_SAVE, using the timestamp. The models and the results will all be saved in that directory. A yaml file will also be saved for the configuration.
-	'''
+	```
 	python seg_04_train.py -yaml config.yaml
-	'''
+	```
 
 5. Predict & evaluate
 	Run the model on images found in list_test.txt. If --eval is used, then segmentation evaluation metrics will be calculated and stored as score_main.csv, score_classAcc.csv, score_classIU.csv in the same folder as the model. The configuration yaml will be found and used automatically given the path to the model.
 	All predictions will be saved to a new folder "result" under where the model is.
-	'''
+	```
 	python seg_05_test.py -model ./output/your_experiment_time/model_best.pth --eval --show
-	'''
+	```
 
 
 TODO:
