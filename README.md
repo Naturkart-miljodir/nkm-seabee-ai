@@ -1,1 +1,41 @@
 # SeaBee
+
+
+<!--1. copy pretrained models to a local directory where you want to keep them for reuse, for example /home/name/base_models/-->
+<!--2. Edit ./model/backbone_resnet.py, and go to Line 23, change "model_paths" according to the directory where those resnet models are-->
+
+## Setup
+python3 -m venv env
+
+source env/bin/activate
+
+pip install -r requirements.txt
+
+For torch one should check which version to install according to the compatible cuda verison, and install separately. 
+(For me, it's torch 1.9.1+cu111, but if torch 1.9.1+cu111 is not found by pip, it can be installed using: pip install torch==1.9.1+cu111 torchvision==0.10.1+cu111 -f https://download.pytorch.org/whl/cu111/torch_stable.html)
+
+## Usage
+0. Check out config.yaml and make changes according to your experiment. 
+
+1. All common images and GTs will be saved to cfg.DATASET.DPATH_IMG and cfg.DATASET.DPATH_GT as set in config.yaml.
+	- Edit DPATH_IMG and DPATH_GT in seg_01_prepare.py to where the images and GTs are.
+	- Run python seg_01_prepare.py
+
+2. The computed EDA will be saved to cfg.DPATH_SAVE/summary.csv. Change "cfg.DPATH_SAVE"in config.yaml if needed
+
+python seg_02_EDA.py -bands 1 2 3 -yaml config.yaml --show_random
+
+3. Create list_test/train/val.txt from summary.csv.
+python seg_03_makeLists.py -yaml config.yaml -test_ids 0 5 -val_ids 2
+
+4. Train
+Each experiment will automatically create a subfolder under cfg.DPATH_SAVE, using the timestamp. The models and the results will all be saved in that directory. A yaml file will also be saved for the configuration.
+python seg_04_train.py -yaml config.yaml
+
+5. Predict & evaluate
+Run the model on images found in list_test.txt. If --eval is used, then segmentation evaluation metrics will be calculated and stored as score_main.csv, score_classAcc.csv, score_classIU.csv in the same folder as the model. The configuration yaml will be found and used automatically given the path to the model.
+All predictions will be saved to a new folder "result" under where the model is.
+
+python seg_05_test.py -model ./output/2021-12-08-0920/model_best.pth --eval --show
+
+TODO: fix score errors when there are empty classes.
