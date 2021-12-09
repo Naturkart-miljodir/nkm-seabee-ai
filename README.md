@@ -1,6 +1,6 @@
 # SeaBee
 
-
+A config based semantic segmentation AI system for drone-based Norwegian coastal mapping
 <!--1. copy pretrained models to a local directory where you want to keep them for reuse, for example /home/name/base_models/-->
 <!--2. Edit ./model/backbone_resnet.py, and go to Line 23, change "model_paths" according to the directory where those resnet models are-->
 
@@ -18,8 +18,8 @@ For torch one should check which version to install according to the compatible 
 ## Usage
 0. Check out config.yaml and make changes according to your experiment. 
 
-1. All common images and GTs will be saved to cfg.DATASET.DPATH_IMG and cfg.DATASET.DPATH_GT as set in config.yaml.
-	- Edit DPATH_IMG and DPATH_GT in seg_01_prepare.py to where the images and GTs are.
+1. All common images and GTs will be saved to cfg.DATASET.DPATH_IMG and cfg.DATASET.DPATH_GT as set in config.yaml. The images will be kept as tiff, but the GT will be saved as png (uint8).
+	- Edit DPATH_IMG and DPATH_GT in seg_01_prepare.py to where the raw images and GTs are.
 	- Run
 	```
 	python seg_01_prepare.py
@@ -36,7 +36,7 @@ For torch one should check which version to install according to the compatible 
 	```
 
 4. Train: Currently support "deeplab", "unet", "ddcm", with backbone "resnet50", "resnet34", "resnet18", "resnet101"
-	Each experiment will automatically create a subfolder under cfg.DPATH_SAVE, using the timestamp. The models and the results will all be saved in that directory. A yaml file will also be saved for the configuration.
+	Each experiment will automatically create a subfolder under cfg.DPATH_SAVE, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
 	```
 	python seg_04_train.py -yaml config.yaml
 	```
