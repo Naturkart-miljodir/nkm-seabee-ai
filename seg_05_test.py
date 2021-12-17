@@ -120,7 +120,7 @@ if __name__ == "__main__":
     # %% SETUP
     dpath_model = os.path.dirname(args.model)
     fpath_yaml = glob.glob(os.path.join(dpath_model, "*.yaml"))
-    assert len(fpath_yaml) == 1, f"Found more than 1 .yaml in {dpath_model}"
+    assert len(fpath_yaml) == 1, f"There isn't one .yaml in {dpath_model}"
     print(f"Found .yaml: {fpath_yaml}")
     dpath_result = os.path.join(dpath_model, "result/")
     os.makedirs(dpath_result, exist_ok=True)

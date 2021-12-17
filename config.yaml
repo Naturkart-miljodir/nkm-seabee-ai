@@ -41,13 +41,13 @@ DATASET:
   - 9
   - 10
   - 11
-DPATH_SAVE: ./output/
+DPATH_SAVE: /home/yil/Data/seabee/oslofjord/output/
 LIST_TEST: list_test.txt
 LIST_TRAIN: list_train.txt
 LIST_VAL: list_val.txt
 MODEL:
   BACKBONE: resnet50
-  NAME: unet
+  NAME: ddcm
   PRETRAINED: true
 NUM_WORKERS: 2
 TEST:
