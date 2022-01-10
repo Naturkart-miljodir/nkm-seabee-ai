@@ -1,4 +1,5 @@
 # %% LIB
+import argparse
 import os, glob
 import shutil
 
@@ -36,18 +37,22 @@ def save_common_gts(bnamesCommon, dpath_src, dpath_dst):
 
 # %% MAIN:RENAME GT & -> PNG
 # Find common matching img & GT based and save them to cfg.DATASET.DPATH_IMG and DPATH_GT. The images are kept as tiff unchanged, but the GTs are saved to png (uint8), since it's only 1 channel"
-
-DPATH_IMG = "/home/yil/Data/seabee/oslofjord/ORG/images/"
-DPATH_GT = "/home/yil/Data/seabee/oslofjord/ORG/masks/"
+parser = argparse.ArgumentParser()
+parser.add_argument("-yaml", help="YAML config file")
+args = parser.parse_args()
 
 cfg = get_cfg_defaults()
+if args.yaml is not None:
+    cfg.merge_from_file(args.yaml)
+
+DPATH_IMG = cfg.DATASET.DPATH_ORG_IMG
+DPATH_GT = cfg.DATASET.DPATH_ORG_GT
 
 bnamesIm = [os.path.basename(_) for _ in glob.glob(DPATH_IMG+"*.tif")]
 bnamesGT = [os.path.basename(_) for _ in glob.glob(DPATH_GT+"*.tif")]
 bnamesCommon = [_ for _ in bnamesIm if os.path.splitext(_)[0] in ["_".join(_.split(".")[0].split("_")[:5]) for _ in bnamesGT]]
 print(f"Found {len(bnamesCommon)} common img & gt")
 
-cfg = get_cfg_defaults()
 copy_common_imgs(bnamesCommon, dpath_src=DPATH_IMG, dpath_dst=cfg.DATASET.DPATH_IMG)
 save_common_gts(bnamesCommon, dpath_src=DPATH_GT, dpath_dst=cfg.DATASET.DPATH_GT)
 
