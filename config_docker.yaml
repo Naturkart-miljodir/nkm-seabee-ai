@@ -1,0 +1,8 @@
+DATASET:
+  DPATH_ORG_IMG: /data/org/images/
+  DPATH_ORG_GT: /data/org/gts/
+  DPATH_GT: /data/gts/
+  DPATH_IMG: /data/images/
+DPATH_SAVE: /data/output/
+TRAIN:
+    BATCH_SIZE_PER_GPU: 4

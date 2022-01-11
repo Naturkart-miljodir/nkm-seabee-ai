@@ -19,6 +19,9 @@ _C.NUM_WORKERS = 2
 
 # %% DATASET
 _C.DATASET = CN()
+
+_C.DATASET.DPATH_ORG_IMG = ""
+_C.DATASET.DPATH_ORG_GT = ""
 _C.DATASET.DPATH_IMG = "/home/yil/Data/seabee/oslofjord/images/"
 _C.DATASET.DPATH_GT = "/home/yil/Data/seabee/oslofjord/gts/"
 
