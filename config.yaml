@@ -25,6 +25,8 @@ DATASET:
   - none
   - mediumseagreen
   - orange
+  DPATH_ORG_GT: /home/yil/Data/seabee/oslofjord/ORG/gts/
+  DPATH_ORG_IMG: /home/yil/Data/seabee/oslofjord/ORG/images/
   DPATH_GT: /home/yil/Data/seabee/oslofjord/gts/
   DPATH_IMG: /home/yil/Data/seabee/oslofjord/images/
   IGNORE_INDEX: null
@@ -47,7 +49,7 @@ LIST_TRAIN: list_train.txt
 LIST_VAL: list_val.txt
 MODEL:
   BACKBONE: resnet50
-  NAME: ddcm
+  NAME: unet
   PRETRAINED: true
 NUM_WORKERS: 2
 TEST:
