@@ -25,10 +25,12 @@ DATASET:
   - none
   - mediumseagreen
   - orange
-  DPATH_ORG_GT: /home/yil/Data/seabee/oslofjord/ORG/gts/
-  DPATH_ORG_IMG: /home/yil/Data/seabee/oslofjord/ORG/images/
-  DPATH_GT: /home/yil/Data/seabee/oslofjord/gts/
-  DPATH_IMG: /home/yil/Data/seabee/oslofjord/images/
+  DPATHS_ORG_GT: 
+  - /home/yil/Data/seabee/oslofjord/ORG/gts/
+  DPATHS_ORG_IMG: 
+  - /home/yil/Data/seabee/oslofjord/ORG/images/
+  DPATH_GT: /home/yil/Data/seabee/seg/gts/
+  DPATH_IMG: /home/yil/Data/seabee/seg/images/
   IGNORE_INDEX: null
   KEYS:
   - 0
