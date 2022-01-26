@@ -10,20 +10,21 @@ from PIL import Image
 from config_defaults import get_cfg_defaults
 
 # %% FUNC
-def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path):
+def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path) -> None:
     "copy the original images to a dataset image folder"
     dpath_dst.mkdir(exist_ok=True)
     for fpath in fpaths_img_org:
         shutil.copy(fpath, dpath_dst / fpath.name)
-        print(f"Img: {str(fpath)} --> {str(dpath_src / fpath.name)}")
+        print(f"Img: {str(fpath)} --> {str(dpath_dst / fpath.name)}")
 
-def save_common_gts(fpaths_gt_org: List[Path], fpaths_img_org: List[Path], dpath_dst: Path):
+
+def save_common_gts(fpaths_gt_org: List[Path], fpaths_img_org: List[Path], dpath_dst: Path) -> None:
     "copy GT SAME filename as img, but as png, dtype: np.uint8 [0,255] to ensure the labels>=0. N.B.! It is assumed, (not checked!) that the list gts and imgs matches in the right order."
     dpath_dst.mkdir(exist_ok=True)
     for fpath, fpath_img in zip(fpaths_gt_org, fpaths_img_org):
         with rasterio.open(fpath, "r") as f:
-            gt = np.squeeze((np.moveaxis(f.read(), 0, -1))) # -> (h,w,c)
-            assert len(gt.shape)==2, f"The gt has a wrong shape: {gt.shape}. We expect (H,W)"
+            gt = np.squeeze((np.moveaxis(f.read(), 0, -1)))  # -> (h,w,c)
+            assert len(gt.shape) == 2, f"The gt has a wrong shape: {gt.shape}, instead of (H,W)"
 
         fpath_out = dpath_dst / (fpath_img.stem + ".png")
         (Image.fromarray(np.asarray(gt+1, dtype=np.uint8))).save(fpath_out)
@@ -34,8 +35,7 @@ def save_common_gts(fpaths_gt_org: List[Path], fpaths_img_org: List[Path], dpath
 def main(args):
     "Find common matching img & GT based and save them to cfg.DATASET.DPATH_IMG and DPATH_GT. The images are kept as tiff unchanged, but the GTs are saved to png (uint8), since it's only 1 channel"
     cfg = get_cfg_defaults()
-    if args.yaml is not None:
-        cfg.merge_from_file(args.yaml)
+    cfg.merge_from_file(args.config)
 
     for dpath_img, dpath_gt in zip(cfg.DATASET.DPATHS_ORG_IMG, cfg.DATASET.DPATHS_ORG_GT):
         print(f"Processing images: {dpath_img}, gts: {dpath_gt}")
@@ -47,12 +47,12 @@ def main(args):
         copy_common_imgs(fpaths_img_org, Path(cfg.DATASET.DPATH_IMG))
         save_common_gts(fpaths_gt_org, fpaths_img_org, Path(cfg.DATASET.DPATH_GT))
 
+
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--config", "-c", type=str, help="path/to/config.yaml")
+    parser = argparse.ArgumentParser(description="Prepare the dataset by copying original images to DATASET.DPATH_IMG and convert gts to png and saved to DATASET.DPATH_GT, according to the settings in config yaml file.")
+    parser.add_argument("--config", "-c", type=str, required=True, metavar="config.yaml", help="specify path to config file")
     args = parser.parse_args()
 
     main(args)
-

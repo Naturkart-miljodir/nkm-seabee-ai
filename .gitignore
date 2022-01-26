@@ -109,3 +109,5 @@ env_*/
 output*/
 detectron2/
 Session.vim
+.flake8
+upgrade

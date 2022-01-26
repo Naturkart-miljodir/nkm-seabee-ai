@@ -1,10 +1,9 @@
 # %% LIB
 import sys
 import time
-import os
+from pathlib import Path
 import datetime
 import random
-import argparse
 
 import numpy as np
 import torch
@@ -183,15 +182,11 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
         raise ValueError(f"{cfg.MODEL.NAME} is not supported")
     return model
 
-# %% ARGS
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Train using .yaml config")
-    parser.add_argument("-yaml", required=True, type=str, help="./config.yaml")
-    args = parser.parse_args()
-
-    # %% SETUP
+# %% MAIN
+def main(args):
     cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.yaml)
+    cfg.merge_from_file(args.config)
+    cfg.freeze()
 
     random_seed(cfg.TRAIN.SEEDS)
     device = torch.device(cfg.TRAIN.DEVICE)
@@ -220,8 +215,8 @@ if __name__ == "__main__":
     model.to(device)
 
     # %% DATALOADER
-    fpath_train_list = os.path.join(cfg.DPATH_SAVE, cfg.LIST_TRAIN)
-    fpath_val_list = os.path.join(cfg.DPATH_SAVE, cfg.LIST_VAL)
+    fpath_train_list = Path(cfg.DPATH_SAVE) / cfg.LIST_TRAIN
+    fpath_val_list = Path(cfg.DPATH_SAVE) / cfg.LIST_VAL
 
     train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, fpath_txt=fpath_train_list, opt=cfg.TRAIN, aug=aug_train, cache=True)
     val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, fpath_txt=fpath_val_list, opt=cfg.VAL, aug=aug_val, cache=True)
@@ -240,14 +235,14 @@ if __name__ == "__main__":
     # %% TRAIN
     now = datetime.datetime.today()
     now_str = f"{now:%Y-%m-%d-%H%M}"
-    dpath_output = os.path.join(cfg.DPATH_SAVE, now_str)
-    fpath_record = os.path.join(dpath_output, "best_record.txt")
-    os.makedirs(dpath_output, exist_ok=True)
+    dpath_output = Path(cfg.DPATH_SAVE) / now_str
+    fpath_record = dpath_output / "best_record.txt"
+    dpath_output.mkdir(exist_ok=True)
 
     best_record = {'epoch': 0, 'lr': 0, 'loss': 0, 'acc': 0, 'iou': 0}
 
     lines = cfg.dump()
-    with open(os.path.join(dpath_output, now_str+".yaml"), "w") as f:
+    with open(dpath_output / (now_str+".yaml"), "w") as f:
         f.write(lines)
 
     i_save=1
@@ -273,13 +268,23 @@ if __name__ == "__main__":
                 line="epoch_{epoch}_loss_{loss:.6f}_acc_{acc:.4f}_iou_{iou:.4f}".format(**best_record)
                 f.write(line + '\n')
 
-            torch.save(model.state_dict(), os.path.join(dpath_output, 'model_best.pth'))
+            torch.save(model.state_dict(), dpath_output / 'model_best.pth')
             print("Best record and model updated!")
         elif epoch == save_interval*i_save:
-            torch.save(model.state_dict(), os.path.join(dpath_output, f'model_epoch_{epoch}.pth'))
+            torch.save(model.state_dict(), dpath_output / f'model_epoch_{epoch}.pth')
             i_save += 1
         else:
-            torch.save(model.state_dict(), os.path.join(dpath_output, 'model_current.pth'))
+            torch.save(model.state_dict(), dpath_output / 'model_current.pth')
 
+
+# %% ARGS
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Train using .yaml config")
+    parser.add_argument("--config", "-c", type=str, required=True, metavar="config.yaml", help="specify path to config file")
+    args = parser.parse_args()
+
+    main(args)
 
 # %% END
