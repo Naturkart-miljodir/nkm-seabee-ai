@@ -1,5 +1,5 @@
-ARG CUDAVERSION=11.1
-FROM nvidia/cuda:$CUDAVERSION-base AS builder
+ARG CUDAVERSION=11.3.1
+FROM nvidia/cuda:$CUDAVERSION-base AS pycuda
 ARG PYTHONVERSION=3.8.6
 ARG uid=1018
 ARG gid=202030
@@ -37,24 +37,25 @@ RUN pyenv install $PYENV_VERSION
 
 ENV VIRTUAL_ENV /opt/venv
 
-
-COPY requirements.txt /tmp/requirements.txt
 RUN python -m venv $VIRTUAL_ENV && \
     . /opt/venv/bin/activate && \
-    pip install --upgrade pip && \
-	pip install torch==1.10.0+cu111 torchvision==0.11.1+cu111 torchaudio==0.10.0+cu111 -f https://download.pytorch.org/whl/cu111/torch_stable.html && \
-	pip install -r /tmp/requirements.txt
+	pip install torch==1.10.2+cu113 -f https://download.pytorch.org/whl/cu113/torch_stable.html
 
-FROM builder AS seabee-detection
+FROM pycuda AS builder
+
+COPY src/ /tmp/seabee/src/
+COPY config/ /tmp/seabee/config
+COPY setup* /tmp/seabee/
+
+RUN /opt/venv/bin/pip install /tmp/seabee
+
+FROM pycuda AS seabee-detection
+
+COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
 
 USER seabee:seabee
 WORKDIR /home/seabee
 
-COPY *py /home/seabee/
-COPY *.yaml /home/seabee/
-COPY dataset/ /home/seabee/dataset/
-COPY loss/ /home/seabee/loss/
-COPY model/ /home/seabee/model/
-COPY utils/ /home/seabee/utils/
+COPY docker/docker_entrypoint.sh /home/seabee/
 
 ENV PATH ${VIRTUAL_ENV}/bin:${PATH}
