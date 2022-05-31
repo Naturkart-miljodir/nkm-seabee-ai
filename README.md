@@ -18,19 +18,19 @@ For torch one should check which version to install according to the compatible 
 ## Usage
 0. Check out config.yaml and make changes according to your experiment. 
 
-1. All common images and GTs will be saved to cfg.DATASET.DPATH_IMG and cfg.DATASET.DPATH_GT as set in config.yaml. The images will be kept as tiff, but the GT will be saved as png (uint8).
-	- Edit DPATH_IMG and DPATH_GT in seg_01_prepare.py to where the raw images and GTs are.
+1. All common images and GTs will be saved to cfg.DATASET.DPATH\_IMG and cfg.DATASET.DPATH\_GT as set in config.yaml. The images will be kept as tiff, but the GT will be saved as png (uint8).
+	- Edit DPATH\_IMG and DPATH\_GT in seg\_01\_prepare.py to where the raw images and GTs are.
 	- Run
 	```
 	python seg_01_prepare.py
 	```
 
-2. The computed EDA will be saved to cfg.DPATH_SAVE/summary.csv. Change "cfg.DPATH_SAVE"in config.yaml if needed
+2. The computed EDA will be saved to cfg.DPATH\_SAVE/summary.csv. Change "cfg.DPATH\_SAVE"in config.yaml if needed
 	```
 	python seg_02_EDA.py -bands 1 2 3 -yaml config.yaml --show_random
 	```
 
-3. Create list_test/train/val.txt from summary.csv.
+3. Create list\_test/train/val.txt from summary.csv.
 	```
 	python seg_03_makeLists.py -yaml config.yaml -test_ids 0 5 -val_ids 2
 	```
@@ -50,6 +50,6 @@ For torch one should check which version to install according to the compatible 
 
 
 TODO:
-- complete doc in config_defaults.py
+- complete doc in config\_defaults.py
 - fix score errors when there are empty classes.
 - expand backbones

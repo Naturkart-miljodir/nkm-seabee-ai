@@ -36,8 +36,8 @@ def _compute_sliding_windows(img_shape, stride, wsize):
     NB: xs, ys may not be monotonically increasing
     return: [(x,y), (x,y), ...]
     '''
-    xs = np.arange(0, img_shape[0]-wsize[0], stride, dtype=np.int)
-    ys = np.arange(0, img_shape[1]-wsize[1], stride, dtype=np.int)
+    xs = np.arange(0, img_shape[0]-wsize[0], stride, dtype=int)
+    ys = np.arange(0, img_shape[1]-wsize[1], stride, dtype=int)
     xs=np.append(xs, img_shape[0]-wsize[0])
     ys=np.append(ys, img_shape[1]-wsize[1])
     return [(x, y) for x in xs for y in ys]
@@ -106,9 +106,9 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 # %% MAIN
 def main(args):
     dpath_model = Path(args.model).parent
-    fpath_yaml = dpath_model.glob("*.yaml")
+    fpath_yaml = list(dpath_model.glob("*.yaml"))
     assert len(fpath_yaml) == 1, f"There isn't one .yaml in {dpath_model}"
-    print(f"Found .yaml: {str(fpath_yaml)}")
+    print(f"Found .yaml: {str(fpath_yaml[0])}")
     dpath_result = dpath_model / "result"
     dpath_result.mkdir(exist_ok=True)
     print(f"Predictions to be saved in {str(dpath_result)}")
@@ -128,11 +128,14 @@ def main(args):
     # %% MODEL
     model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
     model.load_state_dict(torch.load(args.model))
-    # model.load_state_dict(torch.load("./output/2021-12-08-0920/model_best.pth"))
+    # model.load_state_dict(torch.load(dpath_model / "model_best.pth"))
     model.to(device)
     model.eval()
 
     # %% GENERATOR
+    # cfg.DPATH_SAVE = "/home/yil/Data/seabee/oslofjord/output/"
+    # cfg.DATASET.DPATH_GT = "/home/yil/Data/seabee/oslofjord/gts/"
+    # cfg.DATASET.DPATH_IMG = "/home/yil/Data/seabee/oslofjord/images/"
     flist_test = read_fpath_txt(Path(cfg.DPATH_SAVE) / cfg.LIST_TEST)
     fpaths_img = [Path(cfg.DATASET.DPATH_IMG) / (_+".tif") for _ in flist_test]
     fpaths_gt = [Path(cfg.DATASET.DPATH_GT) / (_+".png") for _ in flist_test]
@@ -173,7 +176,7 @@ def main(args):
 
             n_t_i_accum += n_t_i
             n_tp_i_accum += n_tp_i
-            n_union_i_accum = n_union_i
+            n_union_i_accum += n_union_i
 
         pA, mA, mIU, fIU = compute_seg_scores(n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
