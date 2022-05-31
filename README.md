@@ -5,10 +5,13 @@ A config based semantic segmentation AI system for drone-based Norwegian coastal
 <!--2. Edit ./model/backbone_resnet.py, and go to Line 23, change "model_paths" according to the directory where those resnet models are-->
 
 ## Setup
+
+The "setuptools" library is used to create an installable package which may be installed in a virtual environment like this:
+
 ```
 python3 -m venv env
 source env/bin/activate
-pip install -r requirements.txt
+pip install -e .
 ```
 
 For torch one should check which version to install according to the compatible cuda verison, and install separately.
@@ -16,7 +19,7 @@ For torch one should check which version to install according to the compatible 
 (For me, it's torch 1.9.1+cu111, but if torch 1.9.1+cu111 is not found by pip, it can be installed using: pip install torch==1.9.1+cu111 torchvision==0.10.1+cu111 -f https://download.pytorch.org/whl/cu111/torch_stable.html)
 
 ## Usage
-0. Check out config.yaml and make changes according to your experiment. 
+0. Check out config.yaml and make changes according to your experiment.
 
 1. All common images and GTs will be saved to cfg.DATASET.DPATH\_IMG and cfg.DATASET.DPATH\_GT as set in config.yaml. The images will be kept as tiff, but the GT will be saved as png (uint8).
 	- Edit DPATH\_IMG and DPATH\_GT in seg\_01\_prepare.py to where the raw images and GTs are.
@@ -48,6 +51,9 @@ For torch one should check which version to install according to the compatible 
 	python seg_05_test.py -model ./output/your_experiment_time/model_best.pth --eval --show
 	```
 
+## Docker
+
+Use docker/docker_build.sh to build the software as a docker image.
 
 TODO:
 - complete doc in config\_defaults.py
