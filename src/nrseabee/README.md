@@ -1,5 +1,3 @@
-# OceanWatch: ship detection
-
 ## Preparation
 **1. Prerequisites**
 python >= 3.8
@@ -9,6 +7,7 @@ Test environment:
 	- cuda 11.7
 
 **2. Setup**
+
 a. Clone the repository and create an virtual environment in it.
    ```sh
    git clone https://github.com/NorskRegnesentral/SeaBee
@@ -35,10 +34,9 @@ The dataset used for the current development (as per 09/2022) can be found at:
 	U:\jodata9\pro\seabee\data\2020_niva_frisk_oslofjord\raster\resampled_5cm\training_data
 	```
 
-### Train
 The training parameters are set by a config file. The defaults are defined in `seg.defaults.py`. An example config file is available as config.yaml, which can be modified for your experiment.
 
-#### Preparation
+### Preparation
 Edit `DPATH_IMG` and `DPATH_GT` in `seg_01_prepare.py` to where the raw images and GTs are. Run
 	```
 	python seg_01_prepare.py
@@ -55,7 +53,7 @@ This script will prepare the images and GTs to cfg.DATASET.DPATH\_IMG and cfg.DA
 	python seg_03_makeLists.py -yaml config.yaml -test_ids 0 5 -val_ids 2
 	```
 
-#### Train
+### Train
 Currently the pipeline supports "Deeplabv3+", "UNET", "DDCM", with backbone "resnet50", "resnet34", "resnet18", "resnet101".
 	```
 	python seg_04_train.py -yaml config.yaml
@@ -63,12 +61,11 @@ Currently the pipeline supports "Deeplabv3+", "UNET", "DDCM", with backbone "res
 
 Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
 
-#### Inference & Evaluation
-Run the model on images found in `list_test.txt`. If --eval is used, then segmentation evaluation metrics will be calculated and stored as `score_main.csv`, `score_classAcc.csv`, `score_classIU.csv` in the same folder as the model. The configuration yaml will be found and used automatically given the path to the model.
-	All predictions will be saved to a new folder "result" under where the model is.
+### Inference & Evaluation
 	```
 	python seg_05_test.py -model ./output/your_experiment_time/model_best.pth --eval --show
 	```
+Run the model on images found in `list_test.txt`. If --eval is used, then segmentation evaluation metrics will be calculated and stored as `score_main.csv`, `score_classAcc.csv`, `score_classIU.csv` in the same folder as the model. The configuration yaml will be found and used automatically given the path to the model.  All predictions will be saved to a new folder "result" under where the model is.
 
 ##  Pipeline: detection
 ### Dataset
