@@ -10,10 +10,10 @@ import torch
 from torch.backends import cudnn
 import albumentations as A
 
-from config_defaults import get_cfg_defaults
-from dataset.seabee_Dataset import TrainSegmDataset
+from seg_defaults import get_cfg_defaults
+from dataset.SegDataset import TrainSegmDataset
 from loss.seabee_Loss import ACW_loss
-from utils.util import Meter, ProgressMeter, AverageMeter
+from utils.util_seg import Meter, ProgressMeter, AverageMeter
 
 
 # %% FUNC

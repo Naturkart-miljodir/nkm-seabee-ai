@@ -7,7 +7,7 @@ import numpy as np
 import rasterio
 from PIL import Image
 
-from config_defaults import get_cfg_defaults
+from seg_defaults import get_cfg_defaults
 
 # %% FUNC
 def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path) -> None:

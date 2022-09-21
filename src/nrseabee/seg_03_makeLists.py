@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from config_defaults import get_cfg_defaults
+from seg_defaults import get_cfg_defaults
 
 
 def write_file_lists_from_summary(fpath_summary: Path, test_ids: list, val_ids: list) -> None:

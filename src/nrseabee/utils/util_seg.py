@@ -4,22 +4,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 
-# %% MODEL
-# TODO: relative path import
-# def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
-    # if model_name == "unet":
-        # from ..model.model_UNET import ResUNET
-        # model = ResUNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
-    # elif model_name =="deeplab":
-        # from ..model.model_DeepLabV3Plus import DeepLabV3Plus
-        # model = DeepLabV3Plus(in_channels=in_channels, n_classes=n_classes, planes_aspp=128, planes_final=128, pretrained_local=pretrained_local)
-    # elif model_name == "ddcm":
-        # from ..model.model_DDCM import DDCM_R50_Seabee
-        # model = DDCM_R50_Seabee(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
-    # else:
-        # raise ValueError(f"{cfg.MODEL.NAME} is not supported")
-    # return model
-
 # %% METER
 class Meter(object):
     """Computes and stores current value

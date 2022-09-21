@@ -1,0 +1,116 @@
+# OceanWatch: ship detection
+
+## Preparation
+**1. Prerequisites**
+python >= 3.8
+
+Test environment:
+	- torch 1.12.0+cu113
+	- cuda 11.7
+
+**2. Setup**
+a. Clone the repository and create an virtual environment in it.
+   ```sh
+   git clone https://github.com/NorskRegnesentral/SeaBee
+   cd SeaBee/src/nrseabee
+   python3 -m venv env
+   source env/bin/activate
+   pip install wheel
+   ```
+b. If you already have pytorch ready, skip this step. Otherwise, install Pytorch according to your cuda version. If unsure about which cuda version is installed, run:
+   ```sh
+   nvidia-smi
+   ```
+Find the version number then install the compatible torch. Check out [here](https://pytorch.org/get-started/previous-versions/).
+
+c. Install the rest of the libraries.
+   ```sh
+   pip install -r requirements.txt
+   ```
+
+## Pipeline: segmentation
+### Dataset
+The dataset used for the current development (as per 09/2022) can be found at:
+	```
+	U:\jodata9\pro\seabee\data\2020_niva_frisk_oslofjord\raster\resampled_5cm\training_data
+	```
+
+### Train
+The training parameters are set by a config file. The defaults are defined in `seg.defaults.py`. An example config file is available as config.yaml, which can be modified for your experiment.
+
+#### Preparation
+Edit `DPATH_IMG` and `DPATH_GT` in `seg_01_prepare.py` to where the raw images and GTs are. Run
+	```
+	python seg_01_prepare.py
+	```
+This script will prepare the images and GTs to cfg.DATASET.DPATH\_IMG and cfg.DATASET.DPATH\_GT as set in config.yaml. The images will be kept as tiff, but the GT will be saved as png (uint8).
+
+`seg_02_EDA.py` will perform explanatory data analysis, such as class distribution, and run some quality check of the data by visualization. The EDA report will be saved as `cfg.DPATH_SAVE/summary.csv`. 
+	```
+	python seg_02_EDA.py -bands 1 2 3 -yaml config.yaml --show_random
+	```
+
+`seg_03_makeLists.py` creates `list_test/train/val.txt` which lists the files used for training, validation and test. You can make your own list and point to them in the training script. This script is only an example made for this `2020_niva_frisk_oslofjord` dataset.
+	```
+	python seg_03_makeLists.py -yaml config.yaml -test_ids 0 5 -val_ids 2
+	```
+
+#### Train
+Currently the pipeline supports "Deeplabv3+", "UNET", "DDCM", with backbone "resnet50", "resnet34", "resnet18", "resnet101".
+	```
+	python seg_04_train.py -yaml config.yaml
+	```
+
+Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
+
+#### Inference & Evaluation
+Run the model on images found in `list_test.txt`. If --eval is used, then segmentation evaluation metrics will be calculated and stored as `score_main.csv`, `score_classAcc.csv`, `score_classIU.csv` in the same folder as the model. The configuration yaml will be found and used automatically given the path to the model.
+	All predictions will be saved to a new folder "result" under where the model is.
+	```
+	python seg_05_test.py -model ./output/your_experiment_time/model_best.pth --eval --show
+	```
+
+##  Pipeline: detection
+### Dataset
+The dataset used for the current development (as per 09/2022) can be found at:
+	```
+	U:\jodata9\pro\seabee\data\treningsdata-nina20201013
+	```
+The COCO annotation file for this dataset can be found at:
+	```
+	J:\pro\SeaBee\usr\yiliu\20201013_nina\COCO\coco_remapped.json
+	```
+
+N.B. Make sure the category names and ids are consistent across all annotation files. The category ids must start from 1, not 0.
+
+### Train
+As the segmentation pipeline, the training parameters are controlled by a yaml file. All parameters are defined in the `det_default.py`. 
+
+As an example, the config yaml file for the current model can be found at: `J:\pro\SeaBee\usr\yiliu\20201013_nina\output`.
+
+a.To start training, first check out `det_defaults.py` for explanation of each paramenter. Then make the changes necessary for your own experiment. You can either make a copy of the example yaml file or use it directly. After that, run:
+
+   ```sh
+   python det_train.py -yaml=/path/to/your_config.yaml
+   ```
+
+Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
+
+### Inference
+   ```
+   python det_predict.py -model=/output/date/model_best.pth -dpath_img=/path/images/ -cocoGT=/path/to/cocoGT.json -thrsh=0.5
+   ```
+The cocoGT file is used for getting the list of the file names for prediction.  The thrsh parameter is optional with a default value of 0.5.
+
+For large images, the script makes inference on smaller crops and merge the result back to the original image size. The crop size is controlled by `cfg.TEST.SIZE` in the yaml file found in the same directory of the model.
+
+The result of this script is a COCO json file, for example, called `result_0.5.json` for a threshold value of 0.5 in the "result" folder under experiment output directory.
+
+### Evaluation
+   ```
+   python ./utils/util_COCOeval.py -cocoGT=/path/cocoGT.json -cocoDT=/path/cocoDT.json -has_score=False
+   ```
+Check out more options by using `-h` flag first.
+
+This utility script will calculate the precision and recall scores and save them to the same folder as cocoDT as `score_*.txt`, as well as print per-class scores to screen.
+

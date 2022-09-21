@@ -9,7 +9,6 @@ import torch.nn.functional as F
 from . import backbone_resnet
 # import importlib, sys
 # importlib.reload(sys.modules["backbone_resnet"])
-# from utils import init_weights
 # ref: model cache: ~/.cache/torch/hub/checkpoints/
 # ref: https://github.com/usuyama/pytorch-unet/blob/master/pytorch_unet_resnet18_colab.ipynb
 # ref: the above, plot clip 1 -> 255

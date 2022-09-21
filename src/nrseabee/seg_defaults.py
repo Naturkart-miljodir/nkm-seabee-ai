@@ -1,4 +1,9 @@
 # %% LIB 
+'''
+The default parameters for using the segmentation pipeline.
+All parameters are defined here. Do not change or delete them unless you know what you are doing.
+To usage, create/edit a separate .yaml file, which is a subset of the items listed in this file.
+'''
 from yacs.config import CfgNode as CN
 
 _C = CN()
@@ -19,9 +24,7 @@ _C.DATASET.DPATH_IMG = ""
 _C.DATASET.DPATH_GT = ""
 
 _C.DATASET.CLASSES = ["Other", "No data", "Brown algae", "Green algae", "Red algae", "Eelgrass", "Rock", "Sand", "Lichen", "Lichen2", "Vegetation", "Beach"]
-_C.DATASET.COLORS = ["lightcyan", "black", "tan", "lawngreen", "red", "none", "lightgrey", "gold", "magenta", "none", "mediumseagreen", "orange"]
-# _C.DATASET.CLASSES = ["No data", "Background", "Green algae", "Red algae", "Rock", "Sand", "Lichen", "Vegetation", "Beach"]
-# _C.DATASET.COLORS = ["black", "tan", "lawngreen", "red", "lightgrey", "gold", "magenta", "mediumseagreen", "orange"]
+_C.DATASET.COLORS = ["lightcyan", "black", "tan", "lawngreen", "red", "none", "lightgrey", "gold", "magenta", "none", "mediumseagreen", "orange"] # check out matplotlib for alternative colors
 _C.DATASET.KEYS = [_ for _ in range(len(_C.DATASET.CLASSES))]
 assert len(_C.DATASET.CLASSES) == len(_C.DATASET.COLORS), "Length of labels, keys and colors are not the same"
 _C.DATASET.IGNORE_INDEX = None
@@ -50,7 +53,8 @@ _C.TRAIN.LR_DECAY = 0.9
 _C.TRAIN.WEIGHT_DECAY = 2e-5
 
 _C.TRAIN.PRINT_FREQ = 400
-_C.TRAIN.SAVE_FREQ = 0.3
+_C.TRAIN.SAVE_FREQ = 0.3 #e.g. saves the model every 0.4*1000 (1000 iters per epoch) = 250 iterations
+
 
 # %% VAL
 _C.VAL = CN()

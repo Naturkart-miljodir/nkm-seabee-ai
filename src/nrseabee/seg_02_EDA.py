@@ -9,8 +9,8 @@ import rasterio
 from PIL import Image
 from tabulate import tabulate
 
-from config_defaults import get_cfg_defaults
-from utils.util import show_ImgAndGt, plot_stacked_hist
+from seg_defaults import get_cfg_defaults
+from utils.util_seg import show_ImgAndGt, plot_stacked_hist
 
 # %% FUNC
 def read_tiff_with_rasterio(fpath: Union[str, Path], bands: list[int] = None) -> np.ndarray:

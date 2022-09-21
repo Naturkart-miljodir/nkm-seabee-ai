@@ -7,8 +7,8 @@ from PIL import Image
 import rasterio
 import torch
 
-from config_defaults import get_cfg_defaults
-from utils.util import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
+from seg_defaults import get_cfg_defaults
+from utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
 
 # %% FUNC
 def generate_testImg(fpaths_img: Path, bands: list[int]):
