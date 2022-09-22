@@ -21,13 +21,13 @@ model_urls = {
     # 'wide_resnet101_2': 'https://download.pytorch.org/models/wide_resnet101_2-32ee1156.pth',
 }
 
-model_paths = {
-    "resnet18": "/home/yil/Data/models/resnet18-5c106cde.pth",
-    "resnet34": "/home/yil/Data/models/resnet34-b627a593.pth",
-    "resnet50": "/home/yil/Data/models/resnet50-0676ba61.pth",
-    "resnet101": "/home/yil/Data/models/resnet101_v1c-e67eebb6.pth",
+# model_paths = {
+    # "resnet18": "/home/yil/Data/models/resnet18-5c106cde.pth",
+    # "resnet34": "/home/yil/Data/models/resnet34-b627a593.pth",
+    # "resnet50": "/home/yil/Data/models/resnet50-0676ba61.pth",
+    # "resnet101": "/home/yil/Data/models/resnet101_v1c-e67eebb6.pth",
     # "resnext50": "/home/yil/Data/models/resnext50_32x4d-7cdf4587.pth",
-}
+# }
 
 def conv3x3(in_planes: int, out_planes: int, stride: int = 1, groups: int = 1, dilation: int = 1) -> nn.Conv2d:
     """3x3 convolution with stride/groups/dilation (padding)"""

@@ -3,8 +3,9 @@
 python >= 3.8
 
 Test environment:
-	- torch 1.12.0+cu113
-	- cuda 11.7
+   - torch 1.12.0+cu113
+   - torchvision 0.13.0+cu113
+   - cuda 11.7
 
 **2. Setup**
 
@@ -34,7 +35,7 @@ The dataset used for the current development (as per 09/2022) can be found at:
    U:\jodata9\pro\seabee\data\2020_niva_frisk_oslofjord\raster\resampled_5cm\training_data
    ```
 
-The training parameters are set by a config file. The defaults are defined in `seg.defaults.py`. An example config file is available as config.yaml, which can be modified for your experiment.
+The training parameters are set by a config file. The defaults are defined in `seg_defaults.py`. An example config file is available as config.yaml, which can be modified for your experiment.
 
 ### Preparation
 Edit `DPATH_IMG` and `DPATH_GT` in `seg_01_prepare.py` to where the raw images and GTs are. Run
@@ -81,14 +82,16 @@ The COCO annotation file for this dataset can be found at:
 	J:\pro\SeaBee\usr\yiliu\20201013_nina\COCO\coco_remapped.json
 	```
 
-N.B. Make sure the category names and ids are consistent across all annotation files. The category ids must start from 1, not 0.
+N.B. 
+- Make sure the category names and ids are consistent across all annotation files.
+- The path arguments in using the scripts need to be absolute. Avoid using `~/`
 
 ### Train
 As the segmentation pipeline, the training parameters are controlled by a yaml file. All parameters are defined in the `det_default.py`. 
 
 As an example, the config yaml file for the current model can be found at: `J:\pro\SeaBee\usr\yiliu\20201013_nina\output`.
 
-a.To start training, first check out `det_defaults.py` for explanation of each paramenter. Then make the changes necessary for your own experiment. You can either make a copy of the example yaml file or use it directly. After that, run:
+To start training, first check out `det_defaults.py` for explanation of each paramenter. Then make the changes necessary for your own experiment. You can either make a copy of the example yaml file or use it directly. After that, run:
 
    ```sh
    python det_train.py -yaml=/path/to/your_config.yaml
@@ -98,19 +101,18 @@ Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, us
 
 ### Inference
    ```
-   python det_predict.py -model=/output/date/model_best.pth -dpath_img=/path/images/ -cocoGT=/path/to/cocoGT.json -thrsh=0.5
+   python det_predict_testset.py -model=/output/date/model_best.pth -thrsh=0.5
    ```
-The cocoGT file is used for getting the list of the file names for prediction.  The thrsh parameter is optional with a default value of 0.5.
+This script read the yaml file in the model folder and locate the test set specified in `cfg.DATASET.TEST.DPATHS_IMG, cfg.DATASET.TEST.FPATHS_COCO` in that yaml file. The script currently only read the first item in that list, unlike the `TRAIN` and `VAL` which supports merging multiple datasets. The thrsh parameter is optional with a default value of 0.5.
 
-For large images, the script makes inference on smaller crops and merge the result back to the original image size. The crop size is controlled by `cfg.TEST.SIZE` in the yaml file found in the same directory of the model.
+For large images, the script makes inference on smaller crops and merge the result back to the original image size. The crop size is controlled by `cfg.TEST.SIZE` in the yaml file from the input model directory.
 
-The result of this script is a COCO json file, for example, called `result_0.5.json` for a threshold value of 0.5 in the "result" folder under experiment output directory.
+The output is, for example, `result_0.5.json` for a threshold value of 0.5 in the same fold as the input model.
 
 ### Evaluation
+This utility script will calculate the precision and recall scores and save them to the same folder as cocoDT as `score_*.txt`, as well as print per-class scores to screen. Check out more options by using `-h` flag first. 
    ```
-   python ./utils/util_COCOeval.py -cocoGT=/path/cocoGT.json -cocoDT=/path/cocoDT.json -has_score=False
+   python ./utils/util_COCOeval.py -cocoGT=/path/cocoGT.json -cocoDT=/path/cocoDT.json 
    ```
-Check out more options by using `-h` flag first.
-
-This utility script will calculate the precision and recall scores and save them to the same folder as cocoDT as `score_*.txt`, as well as print per-class scores to screen.
+<!--E.g. ` python ./utils/util_COCOeval.py -cocoGT=/home/yil/Data/seabee/20201013_nina/COCO/coco_remapped.json -cocoDT=/home/yil/Data/seabee/20201013_nina/output/2022-07-22-1100/result_0.5.json`-->
 

@@ -12,7 +12,7 @@ import torch
 import albumentations as A
 
 from det_defaults import get_cfg_defaults
-from dataset.seabee_DetDataset import DetDataset, collate_fn
+from dataset.DetDataset import DetDataset, collate_fn
 from model.model_torchvision_FasterRCNN import load_model_torchvision
 from utils.util_logger import MetricLogger
 from utils.util_train import train_one_epoch, train_one_epoch_with_warmup, random_seed
@@ -47,11 +47,11 @@ def main(args):
 
     opt_name = cfg.TRAIN.OPT
     if opt_name.startswith("SGD"):
-	optimizer = torch.optim.SGD(model.parameters(), lr=cfg.TRAIN.LR, momentum=cfg.TRAIN.MOMENTUM, weight_decay=cfg.TRAIN.WEIGHT_DECAY, nesterov="nesterov" in opt_name)
+        optimizer = torch.optim.SGD(model.parameters(), lr=cfg.TRAIN.LR, momentum=cfg.TRAIN.MOMENTUM, weight_decay=cfg.TRAIN.WEIGHT_DECAY, nesterov="nesterov" in opt_name)
     elif opt_name == "adamw":
-	optimizer = torch.optim.AdamW(parameters, lr=cfg.TRAIN.LR, weight_decay=cfg.TRAIN.WEIGHT_DECAY)
+        optimizer = torch.optim.AdamW(parameters, lr=cfg.TRAIN.LR, weight_decay=cfg.TRAIN.WEIGHT_DECAY)
     else:
-	raise RuntimeError(f"Invalid optimizer {opt_name}. Only SGD and AdamW are supported.")
+        raise RuntimeError(f"Invalid optimizer {opt_name}. Only SGD and AdamW are supported.")
 
     lr_name = cfg.TRAIN.LR_SCHEDULER.lower()
     if lr_name.startswith("cyclic"):

@@ -15,7 +15,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.multipolygon import MultiPolygon
 
 from det_defaults import get_cfg_defaults
-from dataset.seabee_DetDataset import read_image_to_rgb_numpy
+from dataset.DetDataset import read_image_to_rgb_numpy
 from model.model_torchvision_FasterRCNN import load_model_torchvision
 
 # %% FUNC
@@ -134,21 +134,18 @@ def save_coco(fpath, dict_json):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Predict using the images listed in cocoGT.")
     parser.add_argument("-model", required=True, type=str, help="./output/2021-12-08-0920/model_best.pth")
-    parser.add_argument("-dpath_img", required=True, type=str, help="/path/to/img/directory/")
-    parser.add_argument("-cocoGT", required=True, type=str, help="/path/to/cocoGT.json")
+    # parser.add_argument("-dpath_img", required=True, type=str, help="/path/to/img/directory/")
+    # parser.add_argument("-cocoGT", required=True, type=str, help="/path/to/cocoGT.json")
     parser.add_argument("-thrsh", required=False, default=0.5, type=float, help="score threshold. default 0.5")
     args = parser.parse_args()
     # dpath_img = Path("/home/yil/Data/seabee/20201013_nina/ORG/")
     # fpath_model = Path("/home/yil/Data/seabee/20201013_nina/output/2022-07-22-1100/model_best.pth")
-    # dpath_model = fpath_model.parent # dpath_model = Path(args.model).parent
+    fpath_model = args.model
+    dpath_model = Path(args.model).parent
+    thrsh = args.thrsh
     # cocoGT = COCO("/home/yil/Data/seabee/20201013_nina/COCO/coco_remapped.json")
     # thrsh = 0.4
-    dpath_img = args.dpath_img
-    fpath_model = args.model
-    cocoGT = COCO(args.cocoGT)
-    thrsh = args.thrsh
 
-    flist_test_pairs = [(_["id"],dpath_img /_["file_name"]) for _ in cocoGT.loadImgs(cocoGT.getImgIds())]
     fpath_yaml = list(dpath_model.glob("*.yaml"))
     assert len(fpath_yaml) == 1, f"Make sure there is only 1 .yaml file in {dpath_model}"
     print(f"Found config file: {str(fpath_yaml[0])}")
@@ -156,6 +153,10 @@ if __name__ == "__main__":
     # yaml
     cfg = get_cfg_defaults()
     cfg.merge_from_file(fpath_yaml[0])
+
+    dpath_img = Path(cfg.DATASET.TEST.DPATHS_IMG[0])
+    cocoGT = COCO(cfg.DATASET.TEST.FPATHS_COCO[0])
+    flist_test_pairs = [(_["id"],dpath_img /_["file_name"]) for _ in cocoGT.loadImgs(cocoGT.getImgIds())]
     dict_color = {k: {'name': name, 'color':(np.random.random((1,3))*0.6+0.4).tolist()[0]} for k, name in enumerate(cfg.DATASET.CLASSES, 1)}
     device = torch.device(cfg.TRAIN.DEVICE)
 

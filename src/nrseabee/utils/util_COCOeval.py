@@ -1,11 +1,10 @@
-__author__ = 'tsungyi, modified by izzliu'
-
 import numpy as np
 import time
 from collections import defaultdict
 import copy
 
 import pycocotools.mask as maskUtils
+# ref: modified from pycocotools' COCOEval
 
 # %% PARAMS
 class Params:
@@ -31,7 +30,7 @@ class Params:
 class COCOEval:
     def __init__(self, cocoGt=None, cocoDt=None, iouType='bbox'):
         if not iouType:
-            print('iouType not specified. use default iouType segm')
+            print('iouType not specified. use default iouType bbox')
         self.cocoGt   = cocoGt              # ground truth COCO API
         self.cocoDt   = cocoDt              # detections COCO API
         self.evalImgs = defaultdict(list)   # per-image per-category evaluation results [KxAxI] elements
@@ -53,7 +52,6 @@ class COCOEval:
         :return: None
         '''
         def _toMask(anns, coco):
-            # modify ann['segmentation'] by reference
             for ann in anns:
                 rle = coco.annToRLE(ann)
                 ann['segmentation'] = rle
@@ -378,6 +376,7 @@ class COCOEval:
 
 # %% ARGS
 if __name__ == "__main__":
+    import argparse
     from pycocotools.coco import COCO
     import pandas as pd
     from pathlib import Path
@@ -385,8 +384,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Calculate evaluation metrics (Precision, Recall, F1) from cocoGT and cocoDT.")
     parser.add_argument("-cocoGT", required=True, type=str, help="/path/to/cocoGT.json")
     parser.add_argument("-cocoDT", required=True, type=str, help="/path/to/cocoDT.json")
-    parser.add_argument("-iouType", required=True, default="bbox",type=str, help="if not given, default is: bbox")
-    parser.add_argument("-has_score", required=True, default=False, type=bool, help="if not given, default is False")
+    parser.add_argument("-iouType", required=False, default="bbox",type=str, help="if not given, default is: bbox")
+    parser.add_argument("-has_score", required=False, default=False, type=bool, help="if not given, default is False")
     parser.add_argument("-iouThrs", required=False, nargs="+", type=float, help="if not given, defaults is [0.4,0.8]")
     parser.add_argument("-imgIds", required=False, nargs="+", type=int, help="if not given, use common imgIds")
     args = parser.parse_args()
@@ -397,8 +396,7 @@ if __name__ == "__main__":
     cocoDT = COCO(args.cocoDT)
     Eval = COCOEval(cocoGT, cocoDT, iouType=args.iouType)
 
-    if args.has_score:
-        Eval.params.has_score = args.has_score
+    Eval.params.has_score = args.has_score
     if args.iouThrs:
         Eval.params.iouThrs = args.iouThrs
     if args.imgIds:
