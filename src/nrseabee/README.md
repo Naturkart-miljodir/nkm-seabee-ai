@@ -28,7 +28,7 @@ c. Install the rest of the libraries.
    pip install -r requirements.txt
    ```
 
-## Pipeline: segmentation
+## <u>Pipeline: segmentation</u>
 ### Dataset
 The dataset used for the current development (as per 09/2022) can be found at:
    ```
@@ -71,7 +71,7 @@ Run the model on images found in `list_test.txt`. If --eval is used, then segmen
    python seg_05_test.py -model ./output/your_experiment_time/model_best.pth --eval --show
    ```
 
-##  Pipeline: detection
+## <u>Pipeline: detection</u>
 ### Dataset
 The dataset used for the current development (as per 09/2022) can be found at:
 	```
@@ -100,6 +100,9 @@ To start training, first check out `det_defaults.py` for explanation of each par
 Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
 
 ### Inference
+**Option 1**:
+If you have a ground truth dataset available and want to make predictions for all files in that dataset for evalution, use:
+
    ```
    python det_predict_testset.py -model=/output/date/model_best.pth -thrsh=0.5
    ```
@@ -108,6 +111,13 @@ This script read the yaml file in the model folder and locate the test set speci
 For large images, the script makes inference on smaller crops and merge the result back to the original image size. The crop size is controlled by `cfg.TEST.SIZE` in the yaml file from the input model directory.
 
 The output is, for example, `result_0.5.json` for a threshold value of 0.5 in the same fold as the input model.
+
+**Option 2**:
+If you want to do an early QC, or you don't have any ground truth, you can use this script for running prediction on a given image:
+   ```
+   python det_predict_1_image.py -model=/output/date/model_best.pth -thrsh=0.5
+   ```
+The output is, `*_0.5.json` for a threshold value of 0.5 in the same fold as the input model, where * is the name of the image.
 
 ### Evaluation
 This utility script will calculate the precision and recall scores and save them to the same folder as cocoDT as `score_*.txt`, as well as print per-class scores to screen. Check out more options by using `-h` flag first. 
