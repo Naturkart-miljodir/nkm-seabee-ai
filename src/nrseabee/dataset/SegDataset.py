@@ -1,4 +1,5 @@
 # %% LIB
+from typing import MutableMapping, Sequence, Callable, Optional
 import random
 from pathlib import Path
 
@@ -76,7 +77,7 @@ class TrainSegmDataset(BaseSegmDataset):
     '''
     Assume: img & gt file names are the same!
     '''
-    def __init__(self, dpath_img: Path, dpath_gt: Path, fpath_txt: Path, opt: dict, aug: Optional[] = None, cache: bool=True, **kwargs) -> None:
+    def __init__(self, dpath_img: Path, dpath_gt: Path, fpath_txt: Path, opt: dict, aug: Optional[Sequence[Callable]] = None, cache: bool=True, **kwargs) -> None:
         super().__init__(fpath_txt, opt, aug, **kwargs)
         self.dpath_img = dpath_img
         self.dpath_gt = dpath_gt

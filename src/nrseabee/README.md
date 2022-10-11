@@ -59,8 +59,10 @@ This script will prepare the images and GTs to cfg.DATASET.DPATH\_IMG and cfg.DA
 ### Train
 Currently the pipeline supports "Deeplabv3+", "UNET", "DDCM", with backbone "resnet50", "resnet34", "resnet18", "resnet101".
 
+Check out `./config_seg.yaml` and ensure that the paths to the images and annotations are correctly set. As an example, you can use this by:
+
    ```
-   python seg_04_train.py -yaml config.yaml
+   python seg_04_train.py -yaml config_seg.yaml
    ```
 
 Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
@@ -91,10 +93,12 @@ As the segmentation pipeline, the training parameters are controlled by a yaml f
 
 As an example, the config yaml file for the current model can be found at: `J:\pro\SeaBee\usr\yiliu\20201013_nina\output`.
 
-To start training, first check out `det_defaults.py` for explanation of each paramenter. Then make the changes necessary for your own experiment. You can either make a copy of the example yaml file or use it directly. After that, run:
+To start training, first check out `det_defaults.py` for explanation of each paramenter. Then make the changes necessary for your own experiment. You can either make a copy of the example yaml file or use it directly.o
+
+Check out `./config_det.yaml` and ensure that the paths are correctly set. As an example, you can use this by:
 
    ```sh
-   python det_train.py -yaml=/path/to/your_config.yaml
+   python det_train.py -yaml=config_det.yaml
    ```
 
 Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.

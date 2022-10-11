@@ -1,6 +1,6 @@
 # %% LIB
 # ref: https://github.com/facebookresearch/detectron2/issues/1885 
-from typing import List, MutableMapping, Sequence, Callable, Optional
+from typing import MutableMapping, Sequence, Callable, Optional
 import itertools
 import math
 from math import ceil

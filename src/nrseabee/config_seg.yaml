@@ -1,0 +1,104 @@
+DATASET:
+  CLASSES:
+  - Other
+  - No data
+  - Brown algae
+  - Green algae
+  - Red algae
+  - Eelgrass
+  - Rock
+  - Sand
+  - Lichen
+  - Lichen2
+  - Vegetation
+  - Beach
+  COLORS:
+  - lightcyan
+  - black
+  - tan
+  - lawngreen
+  - red
+  - none
+  - lightgrey
+  - gold
+  - magenta
+  - none
+  - mediumseagreen
+  - orange
+  DPATHS_ORG_GT: 
+  - /home/yil/Data/seabee/oslofjord/ORG/gts/
+  DPATHS_ORG_IMG: 
+  - /home/yil/Data/seabee/oslofjord/ORG/images/
+  DPATH_GT: /home/yil/Data/seabee/seg/gts/
+  DPATH_IMG: /home/yil/Data/seabee/seg/images/
+  IGNORE_INDEX: null
+  KEYS:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+DPATH_SAVE: /home/yil/Data/seabee/oslofjord/output/
+LIST_TEST: list_test.txt
+LIST_TRAIN: list_train.txt
+LIST_VAL: list_val.txt
+MODEL:
+  BACKBONE: resnet50
+  NAME: unet
+  PRETRAINED: true
+NUM_WORKERS: 2
+TEST:
+  BANDS:
+  - 1
+  - 2
+  - 3
+  #- 7
+  BATCH_SIZE_PER_GPU: 6
+  N_SAMPLES: 1000
+  PRE_NORM: true
+  SIZE:
+  - 448
+  - 448
+  STRIDE: 100
+TRAIN:
+  BANDS:
+  - 1
+  - 2
+  - 3
+  #- 7
+  BATCH_SIZE_PER_GPU: 6
+  DEVICE: cuda:1
+  MAX_EPOCH: 8
+  GAMMA: 0.8
+  LR: 6.0104076e-05
+  LR_DECAY: 0.9
+  N_SAMPLES: 5000
+  PRE_NORM: true
+  PRINT_FREQ: 400
+  SAVE_FREQ: 0.3
+  SEEDS: 1
+  SIZE:
+  - 448
+  - 448
+  STEPS: 2
+  WEIGHT_DECAY: 2.0e-05
+VAL:
+  BANDS:
+  - 1
+  - 2
+  - 3
+  #- 7
+  BATCH_SIZE_PER_GPU: 6
+  N_SAMPLES: 1000
+  PRE_NORM: true
+  SIZE:
+  - 448
+  - 448
+  STRIDE: 100
