@@ -186,7 +186,6 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 def main(args):
     cfg = get_cfg_defaults()
     cfg.merge_from_file(args.config)
-    cfg.freeze()
 
     random_seed(cfg.TRAIN.SEEDS)
     device = torch.device(cfg.TRAIN.DEVICE)
