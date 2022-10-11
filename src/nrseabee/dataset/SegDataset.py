@@ -13,9 +13,9 @@ import torchvision.transforms as T
 
 
 # TODO move to utils
-def read_tiff(fpath: Path, bands: list[int]) -> np.ndarray:
+def read_tiff(fpath: Path, bands: list) -> np.ndarray:
     with rasterio.open(fpath) as f:
-        img = np.dstack(([f.read(_) for _ in self.bands]))
+        img = np.dstack(([f.read(_) for _ in bands]))
     return img
 
 
