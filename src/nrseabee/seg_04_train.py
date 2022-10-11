@@ -218,8 +218,8 @@ def main(args):
     fpath_train_list = Path(cfg.DPATH_SAVE) / cfg.LIST_TRAIN
     fpath_val_list = Path(cfg.DPATH_SAVE) / cfg.LIST_VAL
 
-    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, fpath_txt=fpath_train_list, opt=cfg.TRAIN, aug=aug_train, cache=True)
-    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, fpath_txt=fpath_val_list, opt=cfg.VAL, aug=aug_val, cache=True)
+    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, fpath_txt=str(fpath_train_list), opt=cfg.TRAIN, aug=aug_train, cache=True)
+    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, fpath_txt=str(fpath_val_list), opt=cfg.VAL, aug=aug_val, cache=True)
 
     train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU, num_workers=cfg.NUM_WORKERS, shuffle=True, pin_memory=True)
     val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE_PER_GPU, num_workers=cfg.NUM_WORKERS)
