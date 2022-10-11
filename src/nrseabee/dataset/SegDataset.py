@@ -11,11 +11,10 @@ import torch
 from torch.utils.data import Dataset
 import torchvision.transforms as T
 
-
 # TODO move to utils
 def read_tiff(fpath: Path, bands: list) -> np.ndarray:
     with rasterio.open(fpath) as f:
-        img = np.dstack(([f.read(_) for _ in bands]))
+        img = np.dstack(([f.read(b) for b in bands]))
     return img
 
 
@@ -23,7 +22,6 @@ def read_png(fpath: Path) -> np.ndarray:
     with Image.open(fpath) as f:
         gt = np.asarray(f, dtype=np.uint8)
     return gt
-
 
 # %% BASE DATASET
 class BaseSegmDataset(Dataset):
@@ -70,7 +68,6 @@ class BaseSegmDataset(Dataset):
             img = torch.from_numpy(img.copy())
         gt = torch.from_numpy(gt.astype("int64"))
         return img, gt
-
 
 # %% TRAIN DATASET
 class TrainSegmDataset(BaseSegmDataset):
