@@ -99,7 +99,7 @@ def adjust_lr_one_epoch(optimizer, cur_iter, opt, max_iter):
     return None
 
 
-def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, opt):
+def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, max_iter, opt):
     avg_train_loss = AverageMeter("Loss",  ":6.4f")
     avg_acc = AverageMeter("Acc", ":6.4f")
     lr_meter = Meter("LR", ":.4e")
@@ -252,7 +252,7 @@ def main(args):
         if cfg.TRAIN.LR < 3.28e-6:
             cfg.TRAIN.LR = float(3.08e-6 / np.sqrt(3.0))
 
-        train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, cfg.TRAIN)
+        train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, max_iter, cfg.TRAIN)
 
         mloss, macc, miou = validate_one_epoch(val_loader, model, criterion, device, cfg.TRAIN.PRINT_FREQ, epoch, bins_hist)
 
