@@ -1,4 +1,4 @@
-# %% LIB 
+# %% LIB
 '''
 The default parameters for using the segmentation pipeline.
 All parameters are defined here. Do not change or delete them unless you know what you are doing.
@@ -22,7 +22,7 @@ _C.DATASET.DPATHS_ORG_IMG = []
 _C.DATASET.DPATHS_ORG_GT = []
 _C.DATASET.DPATH_IMG = ""
 _C.DATASET.DPATH_GT = ""
-
+_C.DATASET.BANDS = [1, 2, 3]
 _C.DATASET.CLASSES = ["Other", "No data", "Brown algae", "Green algae", "Red algae", "Eelgrass", "Rock", "Sand", "Lichen", "Lichen2", "Vegetation", "Beach"]
 _C.DATASET.COLORS = ["lightcyan", "black", "tan", "lawngreen", "red", "none", "lightgrey", "gold", "magenta", "none", "mediumseagreen", "orange"] # check out matplotlib for alternative colors
 _C.DATASET.KEYS = [_ for _ in range(len(_C.DATASET.CLASSES))]
@@ -31,9 +31,20 @@ _C.DATASET.IGNORE_INDEX = None
 
 # %% MODEL
 _C.MODEL = CN()
+_C.MODEL.ID = None
 _C.MODEL.NAME = "ddcm"#"deeplab", "unet"
 _C.MODEL.BACKBONE = "resnet50"
 _C.MODEL.PRETRAINED = True
+
+# %% EDA
+_C.EDA = CN()
+_C.EDA.SHOW_RANDOM = False
+_C.EDA.PLOT_HISTS = False
+
+# %% LISTS
+_C.LISTS = CN()
+_C.LISTS.TEST_IDS = [0, 5]
+_C.LISTS.VAL_IDS = [2]
 
 # %% TRAIN
 _C.TRAIN = CN()
@@ -55,7 +66,6 @@ _C.TRAIN.WEIGHT_DECAY = 2e-5
 _C.TRAIN.PRINT_FREQ = 400
 _C.TRAIN.SAVE_FREQ = 0.3 #e.g. saves the model every 0.4*1000 (1000 iters per epoch) = 250 iterations
 
-
 # %% VAL
 _C.VAL = CN()
 _C.VAL.PRE_NORM = True
@@ -67,6 +77,9 @@ _C.VAL.BATCH_SIZE_PER_GPU = 6
 
 # %% TEST
 _C.TEST = CN()
+_C.TEST.EVAL = False
+_C.TEST.SHOW = False
+_C.TEST.DEVICE = "cuda:1"
 _C.TEST.PRE_NORM = True
 _C.TEST.BANDS = [1,2,3,7]
 _C.TEST.SIZE = [448, 448]

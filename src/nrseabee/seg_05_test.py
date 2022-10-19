@@ -2,13 +2,14 @@
 from pathlib import Path
 import itertools
 
+import click
 import numpy as np
 from PIL import Image
 import rasterio
 import torch
 
-from seg_defaults import get_cfg_defaults
-from utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
+from nrseabee.seg_defaults import get_cfg_defaults
+from nrseabee.utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
 
 # %% FUNC
 def generate_testImg(fpaths_img: Path, bands: list):
@@ -90,13 +91,13 @@ def predict_one_img_merge_mode(model, img, opt, n_classes, device):
 
 def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
     if model_name == "unet":
-        from model.model_UNET import ResUNET
+        from nrseabee.model.model_UNET import ResUNET
         model = ResUNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     elif model_name == "deeplab":
-        from model.model_DeepLabV3Plus import DeepLabV3Plus
+        from nrseabee.model.model_DeepLabV3Plus import DeepLabV3Plus
         model = DeepLabV3Plus(in_channels=in_channels, n_classes=n_classes, planes_aspp=128, planes_final=128, pretrained_local=pretrained_local)
     elif model_name == "ddcm":
-        from model.model_DDCM import DDCM_R50_Seabee
+        from nrseabee.model.model_DDCM import DDCM_R50_Seabee
         model = DDCM_R50_Seabee(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     else:
         raise ValueError(f"{model_name} is not supported")
@@ -104,11 +105,15 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 
 
 # %% MAIN
-def main(args):
-    dpath_model = Path(args.model).parent
+def test_model(cfg):
+    dpath_model = Path(cfg.DPATH_SAVE) / cfg.MODEL.ID
     fpath_yaml = list(dpath_model.glob("*.yaml"))
     assert len(fpath_yaml) == 1, f"There isn't one .yaml in {dpath_model}"
     print(f"Found .yaml: {str(fpath_yaml[0])}")
+
+    model_file = dpath_model / "model_best.pth"
+    assert model_file.exists(), f"{model_file} not found"
+
     dpath_result = dpath_model / "result"
     dpath_result.mkdir(exist_ok=True)
     print(f"Predictions to be saved in {str(dpath_result)}")
@@ -121,13 +126,13 @@ def main(args):
     else:
         MEAN, STD =(0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
-    device = torch.device(cfg.TRAIN.DEVICE)
+    device = torch.device(cfg.TEST.DEVICE)
     bins_class = np.arange(0, len(cfg.DATASET.CLASSES)+1)# len: n_classes+1
     bins_colorbar = bins_class-0.5
 
     # %% MODEL
     model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
-    model.load_state_dict(torch.load(args.model))
+    model.load_state_dict(torch.load(model_file))
     # model.load_state_dict(torch.load(dpath_model / "model_best.pth"))
     model.to(device)
     model.eval()
@@ -152,7 +157,7 @@ def main(args):
 
         pred = predict_one_img_merge_mode(model, img, cfg.TEST, len(cfg.DATASET.CLASSES), device)
 
-        if args.show:
+        if cfg.TEST.SHOW:
             show_GtAndPred(gt, pred, bins_colorbar, cfg.DATASET, title=flist_test[i])
 
         fpath_save_pred = dpath_result / (flist_test[i]+".png")
@@ -161,7 +166,7 @@ def main(args):
         i += 1
 
     # %% SCORES
-    if args.eval:
+    if cfg.TEST.EVAL:
         n_t_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
         n_tp_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
         n_union_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
@@ -199,6 +204,38 @@ def main(args):
         save_to_csv(dict_ACC_IU, dpath_model / "score_main.csv", precision=2)
         save_to_csv(dict_ACCs, dpath_model / "score_classAcc.csv", precision=2)
         save_to_csv(dict_IUs, dpath_model / "score_classIU.csv", precision=2)
+
+
+def main(args):
+    test_model(cfg)
+
+
+@click.command()
+@click.argument("input_config", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+@click.option("--model-id", "-m", help="Unique name for output model")
+@click.option("--evaluate/--no-evaluate", default=None,
+              help="add --eval to computer evaluation metrics")
+@click.option("--show/--no-show", default=None,
+              help="add --show for visual comparison GT & pred")
+def cli(input_config, output, model_id, evaluate, show):
+    cfg = get_cfg_defaults()
+    for c in input_config:
+        cfg.merge_from_file(c)
+
+    if model_id is not None:
+        cfg.MODEL.ID = model_id
+    if evaluate is not None:
+        cfg.TEST.EVAL = evaluate
+    if show is not None:
+        cfg.TEST.SHOW = show
+
+    test_model(cfg)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(cfg.dump())
 
 
 # %% ARGS
