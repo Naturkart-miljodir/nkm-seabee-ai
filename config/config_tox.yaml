@@ -1,0 +1,7 @@
+TRAIN:
+  DEVICE: cpu
+  MAX_EPOCH: 1
+  N_SAMPLES: 10
+TEST:
+  DEVICE: cpu
+  N_SAMPLES: 10
