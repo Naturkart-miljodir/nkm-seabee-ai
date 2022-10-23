@@ -11,10 +11,10 @@ from seg_defaults import get_cfg_defaults
 from utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
 
 # %% FUNC
-def generate_testImg(fpaths_img: Path, bands: list[int]):
+def generate_testImg(fpaths_img: Path, bands: list):
     for fpath in fpaths_img:
         with rasterio.open(fpath) as f:
-            img = np.dstack(([f.read(_) for _ in bands]))
+            img = np.dstack(([f.read(b) for b in bands]))
         yield img
 
 

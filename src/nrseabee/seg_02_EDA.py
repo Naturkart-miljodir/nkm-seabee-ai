@@ -12,8 +12,9 @@ from tabulate import tabulate
 from seg_defaults import get_cfg_defaults
 from utils.util_seg import show_ImgAndGt, plot_stacked_hist
 
+
 # %% FUNC
-def read_tiff_with_rasterio(fpath: Union[str, Path], bands: list[int] = None) -> np.ndarray:
+def read_tiff_with_rasterio(fpath: Union[str, Path], bands: list = None) -> np.ndarray:
     "bands=None: read all bands"
     with rasterio.open(fpath) as f:
         if bands is None:
@@ -29,7 +30,7 @@ def read_pngGT_as_uint(fpath: Union[str, Path]) -> np.ndarray:
     return gt
 
 
-def perform_and_save_EDA(fpaths_gt: list[Path], fpaths_img: list[Path], bins: np.ndarray, classes: list[str]) -> pd.DataFrame:
+def perform_and_save_EDA(fpaths_gt: list, fpaths_img: list, bins: np.ndarray, classes: list) -> pd.DataFrame:
     dictIm = {}
     for fpath_gt, fpath_img in zip(fpaths_gt, fpaths_img):
         bnameIm = fpath_img.stem

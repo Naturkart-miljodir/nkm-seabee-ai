@@ -38,9 +38,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Create list_train/val/test.txt from summary.csv according to given indices. N.B! This script is written based on the oslofjord dataset. Feel free to skip if can prepare the file lists yourself.")
     parser.add_argument("--config", "-c", type=str, required=True, metavar="config.yaml", help="specify path to config file")
-    parser.add_argument("-test_ids", required=True, type=int, nargs="+", help="the row index to be used for test, from summary.csv, eg. 0 5")
-    parser.add_argument("-val_ids", required=True, type=int, nargs="+", help="the row index to be used for test, from summary.csv, eg. 2")
-    parser.add_argument("-dpath_out", required=False, default=None, type=str, help="Alternative dir for saving the lists, default is cfg.DPATH_SAVE, the same directory as summary.txt")
+    parser.add_argument("--test_ids", required=True, type=int, nargs="+", help="the row index to be used for test, from summary.csv, eg. 0 5")
+    parser.add_argument("--val_ids", required=True, type=int, nargs="+", help="the row index to be used for test, from summary.csv, eg. 2")
+    parser.add_argument("--dpath_out", required=False, default=None, type=str, help="Alternative dir for saving the lists, default is cfg.DPATH_SAVE, the same directory as summary.txt")
     args = parser.parse_args()
 
     main(args)

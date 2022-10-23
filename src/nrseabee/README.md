@@ -47,13 +47,13 @@ This script will prepare the images and GTs to cfg.DATASET.DPATH\_IMG and cfg.DA
 `seg_02_EDA.py` will perform explanatory data analysis, such as class distribution, and run some quality check of the data by visualization. The EDA report will be saved as `cfg.DPATH_SAVE/summary.csv`. 
 
    ```
-   python seg_02_EDA.py -bands 1 2 3 -yaml config.yaml --show_random
+   python seg_02_EDA.py --bands 1 2 3 --config config_seg.yaml --show_random
    ```
 
 `seg_03_makeLists.py` creates `list_test/train/val.txt` which lists the files used for training, validation and test. You can make your own list and point to them in the training script. This script is only an example made for this `2020_niva_frisk_oslofjord` dataset.
 
    ```
-   python seg_03_makeLists.py -yaml config.yaml -test_ids 0 5 -val_ids 2
+   python seg_03_makeLists.py --config config.yaml --test_ids 0 5 --val_ids 2
    ```
 
 ### Train
@@ -62,7 +62,7 @@ Currently the pipeline supports "Deeplabv3+", "UNET", "DDCM", with backbone "res
 Check out `./config_seg.yaml` and ensure that the paths to the images and annotations are correctly set. As an example, you can use this by:
 
    ```
-   python seg_04_train.py -yaml config_seg.yaml
+   python seg_04_train.py --config config_seg.yaml
    ```
 
 Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, using the timestamp. The models and the results will all be saved in that directory. A yaml file for the configurations used in training will also be saved for reference.
@@ -70,7 +70,7 @@ Each experiment will automatically create a subfolder under `cfg.DPATH_SAVE`, us
 ### Inference & Evaluation
 Run the model on images found in `list_test.txt`. If --eval is used, then segmentation evaluation metrics will be calculated and stored as `score_main.csv`, `score_classAcc.csv`, `score_classIU.csv` in the same folder as the model. The configuration yaml will be found and used automatically given the path to the model.  All predictions will be saved to a new folder "result" under where the model is.
    ```
-   python seg_05_test.py -model ./output/your_experiment_time/model_best.pth --eval --show
+   python seg_05_test.py --model ./output/your_experiment_time/model_best.pth --eval --show
    ```
 
 ## <u>Pipeline: detection</u>

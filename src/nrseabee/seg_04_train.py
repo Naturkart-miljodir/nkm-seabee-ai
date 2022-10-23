@@ -32,7 +32,8 @@ def init_params_lr(net, opt):
                 bias_params.append(value)
             else:
                 nonbias_params.append(value)
-    params = [{'params': nonbias_params, 'lr': opt.LR, 'weight_decay': opt.WEIGHT_DECAY}, {'params': bias_params, 'lr': opt.LR * 2.0, 'weight_decay': 0}]
+    params = [{'params': nonbias_params, 'lr': opt.LR, 'weight_decay': opt.WEIGHT_DECAY}, 
+                            {'params': bias_params, 'lr': opt.LR * 2.0, 'weight_decay': 0}]
     return params
 
 def random_seed(seed_value):
@@ -210,18 +211,23 @@ def main(args):
     ])
 
     # %% LOAD MODEL
-    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
+    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), 
+                model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
     model.to(device)
 
     # %% DATALOADER
     fpath_train_list = Path(cfg.DPATH_SAVE) / cfg.LIST_TRAIN
     fpath_val_list = Path(cfg.DPATH_SAVE) / cfg.LIST_VAL
 
-    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, fpath_txt=str(fpath_train_list), opt=cfg.TRAIN, aug=aug_train, cache=True)
-    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, fpath_txt=str(fpath_val_list), opt=cfg.VAL, aug=aug_val, cache=True)
+    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, 
+                                    fpath_txt=str(fpath_train_list), opt=cfg.TRAIN, aug=aug_train, cache=True)
+    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, 
+                                    fpath_txt=str(fpath_val_list), opt=cfg.VAL, aug=aug_val, cache=True)
 
-    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU, num_workers=cfg.NUM_WORKERS, shuffle=True, pin_memory=True)
-    val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE_PER_GPU, num_workers=cfg.NUM_WORKERS)
+    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU, 
+                                                num_workers=cfg.NUM_WORKERS, shuffle=True, pin_memory=True)
+    val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE_PER_GPU, 
+                                                num_workers=cfg.NUM_WORKERS)
 
     # %% OPTIMZER
     criterion = ACW_loss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
@@ -281,7 +287,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Train using .yaml config")
-    parser.add_argument("--config", "-c", type=str, required=True, metavar="config.yaml", help="specify path to config file")
+    parser.add_argument("--config", "-c", type=str, required=True, metavar="config_seg.yaml", help="specify path to config file")
     args = parser.parse_args()
 
     main(args)
