@@ -25,7 +25,7 @@ def read_png(fpath: Path) -> np.ndarray:
 
 # %% BASE DATASET
 class BaseSegmDataset(Dataset):
-    def __init__(self, fpath_txt, opt, aug=None, **kwargs):
+    def __init__(self, fpath_txt, opt, ignore_index=255, aug=None, **kwargs):
         '''
         opt: cfg.TRAIN
         aug: A.Compose()
@@ -34,7 +34,7 @@ class BaseSegmDataset(Dataset):
         self.parse_input_list(fpath_txt, **kwargs)
         self.size = opt.SIZE
         self.n_samples = opt.N_SAMPLES
-
+        self.ignore_index = ignore_index
         self.pre_norm = opt.PRE_NORM
         self.normalize = T.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225))
 
@@ -56,7 +56,11 @@ class BaseSegmDataset(Dataset):
         print(f'{self.n_imgs} images')
 
     def apply_augmentation(self, img, gt):
-        auged = self.aug(image=img, mask=gt)
+        valid_crop = False
+        while valid_crop == False:
+            auged = self.aug(image=img, mask=gt)
+            if not np.all(auged["mask"] == self.ignore_index):
+                valid_crop = True
         return auged
 
     def tensorize_img_gt(self, img, gt):
@@ -74,11 +78,14 @@ class TrainSegmDataset(BaseSegmDataset):
     '''
     Assume: img & gt file names are the same!
     '''
-    def __init__(self, dpath_img: str, dpath_gt: str, fpath_txt: Path, opt: dict, aug: Optional[Sequence[Callable]] = None, cache: bool=True, **kwargs) -> None:
-        super().__init__(fpath_txt, opt, aug, **kwargs)
+    def __init__(self, dpath_img: str, dpath_gt: str, fpath_txt: Path, opt: dict, 
+                ignore_index: int = 255, aug: Optional[Sequence[Callable]] = None, 
+                cache: bool=True, **kwargs) -> None:
+        super().__init__(fpath_txt, opt, ignore_index, aug, **kwargs)
         self.dpath_img = Path(dpath_img)
         self.dpath_gt = Path(dpath_gt)
         self.bands = opt.BANDS
+        self.ignore_index = ignore_index
 
         self.cache = cache
         if self.cache:
