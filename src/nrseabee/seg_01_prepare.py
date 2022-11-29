@@ -13,7 +13,7 @@ from nrseabee.seg_defaults import get_cfg_defaults
 # %% FUNC
 def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path) -> None:
     "copy the original images to a dataset image folder"
-    dpath_dst.mkdir(exist_ok=True)
+    dpath_dst.mkdir(exist_ok=True, parents=True)
     for fpath in fpaths_img_org:
         shutil.copy(fpath, dpath_dst / fpath.name)
         print(f"Img: {str(fpath)} --> {str(dpath_dst / fpath.name)}")
@@ -22,6 +22,7 @@ def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path) -> None:
 def save_common_gts(fpaths_gt_org: List[Path], fpaths_img_org: List[Path], dpath_dst: Path) -> None:
     "copy GT SAME filename as img, but as png, dtype: np.uint8 [0,255] to ensure the labels>=0. N.B.! It is assumed, (not checked!) that the list gts and imgs matches in the right order."
     dpath_dst.mkdir(exist_ok=True)
+    dpath_dst.mkdir(exist_ok=True, parents=True)
     for fpath, fpath_img in zip(fpaths_gt_org, fpaths_img_org):
         with rasterio.open(fpath, "r") as f:
             gt = np.squeeze((np.moveaxis(f.read(), 0, -1)))  # -> (h,w,c)
