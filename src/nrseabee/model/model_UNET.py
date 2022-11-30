@@ -136,7 +136,7 @@ class ResUNET(nn.Module):
         # x = self.up4(x4, x3)
         # x = self.dropout(x)
         x = self.up3(x3, x2)
-        x = self.up2(x2, x1)
+        x = self.up2(x, x1)
         x = self.up1(x, x0)# 1/2
         # x = self.up0(x, x_original)
 

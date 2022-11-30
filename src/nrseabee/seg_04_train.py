@@ -51,30 +51,33 @@ def random_seed(seed_value):
         torch.cuda.manual_seed(seed_value)
         torch.cuda.manual_seed_all(seed_value)
 
-def _accuracy_from_output(output, target, topk=(1,)):
+def _accuracy_from_output(output, target, topk=(1,), ignore_value = 255):
     '''
     Computes the accuracy over the k top predictions for the specified values of k,
     '''
+    mask_valid = target != ignore_value
     with torch.no_grad():
         maxk = max(topk)
         batch_size = target.size(0)
-        total_pixel = target.size(1)*target.size(2)
+        # total_pixel = target.size(1)*target.size(2)
+        total_pixel = mask_valid.sum()
 
         _, pred = output.topk(maxk, 1, True, True) # -> tensor (bs,len(topk),256,256)
         correct=pred.eq(target.unsqueeze(1).expand_as(pred))# (bs, len(topk), 256, 256)
         res = []
         for k in range(len(topk)):
-            correct_k = correct[:,k,:,:].int().sum() # for all batches
-            res.append(correct_k.float().div(total_pixel * batch_size))
+            correct_k = correct[:,k,:,:].flatten().int()[mask_valid.flatten()==True].sum() # for all batches
+            # res.append(correct_k.float().div(total_pixel * batch_size))
+            res.append(correct_k.float().div(total_pixel))
         return res
 
-def compute_iou(pred, gt, bins_hist, toNaN=False):
+def compute_iou(pred, gt, bins_hist, toNaN=False, ignore_value = 255):
     '''
     gt: uint8
     Assumes no empty class, inaccurate iou=0 for empty class
     '''
-    pred = np.asarray(pred).copy()
-    gt = np.asarray(gt).copy()
+    pred = np.asarray(pred[gt != ignore_value]).copy()
+    gt = np.asarray(gt[gt != ignore_value]).copy()
 
     # Compute area intersection:
     intersection = pred[pred == gt]
@@ -180,6 +183,9 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
     elif model_name == "ddcm":
         from nrseabee.model.model_DDCM import DDCM_R50_Seabee
         model = DDCM_R50_Seabee(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
+    elif model_name == "scg_unet":
+        from model.model_SCG_UNET import SCG_UNET
+        model = SCG_UNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     else:
         raise ValueError(f"{cfg.MODEL.NAME} is not supported")
     return model
@@ -220,10 +226,12 @@ def train_model(cfg):
     fpath_train_list = Path(cfg.DPATH_SAVE) / cfg.LIST_TRAIN
     fpath_val_list = Path(cfg.DPATH_SAVE) / cfg.LIST_VAL
 
-    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT,
-                                    fpath_txt=str(fpath_train_list), opt=cfg.TRAIN, aug=aug_train, cache=True)
-    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT,
-                                    fpath_txt=str(fpath_val_list), opt=cfg.VAL, aug=aug_val, cache=True)
+    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, 
+                                    fpath_txt=str(fpath_train_list), opt=cfg.TRAIN, ignore_index=cfg.DATASET.IGNORE_INDEX,
+                                    aug=aug_train, cache=True)
+    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, 
+                                    fpath_txt=str(fpath_val_list), opt=cfg.VAL, ignore_index=cfg.DATASET.IGNORE_INDEX,
+                                    aug=aug_val, cache=True)
 
     train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU,
                                                 num_workers=cfg.NUM_WORKERS, shuffle=True, pin_memory=True)
