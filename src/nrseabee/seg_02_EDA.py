@@ -3,14 +3,15 @@ from pathlib import Path
 from typing import Union
 import random
 
+import click
 import numpy as np
 import pandas as pd
 import rasterio
 from PIL import Image
 from tabulate import tabulate
 
-from seg_defaults import get_cfg_defaults
-from utils.util_seg import show_ImgAndGt, plot_stacked_hist
+from nrseabee.seg_defaults import get_cfg_defaults
+from nrseabee.utils.util_seg import show_ImgAndGt, plot_stacked_hist
 
 
 # %% FUNC
@@ -50,14 +51,9 @@ def perform_and_save_EDA(fpaths_gt: list, fpaths_img: list, bins: np.ndarray, cl
     return dfEDA
 
 
-# %% MAIN
-def main(args):
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.config)
-    cfg.freeze()
+def eda(cfg):
     opt = cfg.DATASET
     print(opt)
-
     dpath_save = Path(cfg.DPATH_SAVE)
     dpath_save.mkdir(exist_ok=True)
 
@@ -68,9 +64,9 @@ def main(args):
     fpaths_img = sorted(Path(opt.DPATH_IMG).glob("*.tif"))
     fpaths_gt = sorted(Path(opt.DPATH_GT).glob("*.png"))
 
-    if args.show_random:
+    if cfg.EDA.SHOW_RANDOM:
         k = random.choice(range(len(fpaths_img)))
-        img = read_tiff_with_rasterio(fpaths_img[k], bands=args.bands)
+        img = read_tiff_with_rasterio(fpaths_img[k], bands=cfg.DATASET.BANDS)
         gt = read_pngGT_as_uint(fpaths_gt[k])
         text = f"{fpaths_img[k].name}"
         show_ImgAndGt(img, gt, bins, opt, text)
@@ -81,13 +77,44 @@ def main(args):
     hists = dfEDA.iloc[:, 3:].to_numpy()
     dict_summary = dict(zip(opt.CLASSES, np.round(hists.sum(axis=0)/hists.sum()*100, 2)))
     print(dict_summary)
-    plot_stacked_hist(hists, dfEDA.index.tolist(), opt.CLASSES)
+    if cfg.EDA.PLOT_HISTS:
+        plot_stacked_hist(hists, dfEDA.index.tolist(), opt.CLASSES)
 
     fpath_csv = dpath_save / "summary.csv"
     dfEDA.to_csv(fpath_csv)
     print(tabulate(dfEDA, headers="keys", tablefmt="psql"))
     print(f"Report is written to: {fpath_csv}")
 
+
+# %% MAIN
+def main(cfg):
+    cfg = get_cfg_defaults()
+    cfg.merge_from_file(args.config)
+    cfg.freeze()
+    eda(cfg)
+
+
+@click.command()
+@click.argument("input_config", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+@click.option("--show-random", type=bool, default=None, is_flag=True)
+@click.option("--plot-hists", type=bool, default=None, is_flag=True)
+def cli(input_config, output, show_random, plot_hists):
+    cfg = get_cfg_defaults()
+    for c in input_config:
+        cfg.merge_from_file(c)
+
+    if show_random is not None:
+        cfg.EDA.SHOW_RANDOM = show_random
+    if plot_hists is not None:
+        cfg.EDA.PLOT_HISTS = plot_hists
+    eda(cfg)
+    #  print(cfg)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(cfg.dump())
 
 # %% ARGS
 if __name__ == "__main__":

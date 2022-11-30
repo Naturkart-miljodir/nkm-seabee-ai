@@ -3,16 +3,17 @@ import shutil
 from pathlib import Path
 from typing import List
 
+import click
 import numpy as np
 import rasterio
 from PIL import Image
 
-from seg_defaults import get_cfg_defaults
+from nrseabee.seg_defaults import get_cfg_defaults
 
 # %% FUNC
 def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path) -> None:
     "copy the original images to a dataset image folder"
-    dpath_dst.mkdir(exist_ok=True)
+    dpath_dst.mkdir(exist_ok=True, parents=True)
     for fpath in fpaths_img_org:
         shutil.copy(fpath, dpath_dst / fpath.name)
         print(f"Img: {str(fpath)} --> {str(dpath_dst / fpath.name)}")
@@ -21,6 +22,7 @@ def copy_common_imgs(fpaths_img_org: List[Path], dpath_dst: Path) -> None:
 def save_common_gts(fpaths_gt_org: List[Path], fpaths_img_org: List[Path], dpath_dst: Path) -> None:
     "copy GT SAME filename as img, but as png, dtype: np.uint8 [0,255] to ensure the labels>=0. N.B.! It is assumed, (not checked!) that the list gts and imgs matches in the right order."
     dpath_dst.mkdir(exist_ok=True)
+    dpath_dst.mkdir(exist_ok=True, parents=True)
     for fpath, fpath_img in zip(fpaths_gt_org, fpaths_img_org):
         with rasterio.open(fpath, "r") as f:
             gt = np.squeeze((np.moveaxis(f.read(), 0, -1)))  # -> (h,w,c)
@@ -31,12 +33,7 @@ def save_common_gts(fpaths_gt_org: List[Path], fpaths_img_org: List[Path], dpath
         print(f"GT: {str(fpath)} --> {str(fpath_out)}")
 
 
-# %% MAIN:RENAME GT & -> PNG
-def main(args):
-    "Find common matching img & GT based and save them to cfg.DATASET.DPATH_IMG and DPATH_GT. The images are kept as tiff unchanged, but the GTs are saved to png (uint8), since it's only 1 channel"
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.config)
-
+def seg_prepare(cfg):
     for dpath_img, dpath_gt in zip(cfg.DATASET.DPATHS_ORG_IMG, cfg.DATASET.DPATHS_ORG_GT):
         print(f"Processing images: {dpath_img}, gts: {dpath_gt}")
         fpaths_img_org = sorted(Path(dpath_img).glob("*.tif"))
@@ -46,6 +43,32 @@ def main(args):
 
         copy_common_imgs(fpaths_img_org, Path(cfg.DATASET.DPATH_IMG))
         save_common_gts(fpaths_gt_org, fpaths_img_org, Path(cfg.DATASET.DPATH_GT))
+
+
+# %% MAIN:RENAME GT & -> PNG
+def main(args):
+    """Find common matching img & GT based and save them to cfg.DATASET.DPATH_IMG
+    and DPATH_GT. The images are kept as tiff unchanged, but the GTs are saved to
+    png (uint8), since it's only 1 channel"""
+    cfg = get_cfg_defaults()
+    cfg.merge_from_file(args.config)
+    seg_prepare(cfg)
+
+
+@click.command()
+@click.argument("input_config", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+def cli(input_config, output):
+    cfg = get_cfg_defaults()
+    for c in input_config:
+        cfg.merge_from_file(c)
+
+    seg_prepare(cfg)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(cfg.dump())
 
 
 if __name__ == "__main__":

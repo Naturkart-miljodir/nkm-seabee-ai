@@ -5,15 +5,16 @@ from pathlib import Path
 import datetime
 import random
 
+import click
 import numpy as np
 import torch
 from torch.backends import cudnn
 import albumentations as A
 
-from seg_defaults import get_cfg_defaults
-from dataset.SegDataset import TrainSegmDataset
-from loss.seabee_Loss import ACW_loss
-from utils.util_seg import Meter, ProgressMeter, AverageMeter
+from nrseabee.seg_defaults import get_cfg_defaults
+from nrseabee.dataset.SegDataset import TrainSegmDataset
+from nrseabee.loss.seabee_Loss import ACW_loss
+from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
 
 
 # %% FUNC
@@ -32,7 +33,7 @@ def init_params_lr(net, opt):
                 bias_params.append(value)
             else:
                 nonbias_params.append(value)
-    params = [{'params': nonbias_params, 'lr': opt.LR, 'weight_decay': opt.WEIGHT_DECAY}, 
+    params = [{'params': nonbias_params, 'lr': opt.LR, 'weight_decay': opt.WEIGHT_DECAY},
                             {'params': bias_params, 'lr': opt.LR * 2.0, 'weight_decay': 0}]
     return params
 
@@ -174,13 +175,13 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
 
 def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
     if model_name == "unet":
-        from model.model_UNET import ResUNET
+        from nrseabee.model.model_UNET import ResUNET
         model = ResUNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     elif model_name =="deeplab":
-        from model.model_DeepLabV3Plus import DeepLabV3Plus
+        from nrseabee.model.model_DeepLabV3Plus import DeepLabV3Plus
         model = DeepLabV3Plus(in_channels=in_channels, n_classes=n_classes, planes_aspp=128, planes_final=128, pretrained_local=pretrained_local)
     elif model_name == "ddcm":
-        from model.model_DDCM import DDCM_R50_Seabee
+        from nrseabee.model.model_DDCM import DDCM_R50_Seabee
         model = DDCM_R50_Seabee(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     elif model_name == "scg_unet":
         from model.model_SCG_UNET import SCG_UNET
@@ -190,9 +191,9 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
     return model
 
 # %% MAIN
-def main(args):
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.config)
+def train_model(cfg):
+    dpath_output = Path(cfg.DPATH_SAVE) / cfg.MODEL.ID
+    assert not dpath_output.exists(), f"Model id {cfg.MODEL.ID} not unique"
 
     random_seed(cfg.TRAIN.SEEDS)
     device = torch.device(cfg.TRAIN.DEVICE)
@@ -217,7 +218,7 @@ def main(args):
     ])
 
     # %% LOAD MODEL
-    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), 
+    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES),
                 model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
     model.to(device)
 
@@ -232,9 +233,9 @@ def main(args):
                                     fpath_txt=str(fpath_val_list), opt=cfg.VAL, ignore_index=cfg.DATASET.IGNORE_INDEX,
                                     aug=aug_val, cache=True)
 
-    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU, 
+    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU,
                                                 num_workers=cfg.NUM_WORKERS, shuffle=True, pin_memory=True)
-    val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE_PER_GPU, 
+    val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE_PER_GPU,
                                                 num_workers=cfg.NUM_WORKERS)
 
     # %% OPTIMZER
@@ -246,16 +247,13 @@ def main(args):
     max_iter = cfg.TRAIN.MAX_EPOCH* len(train_loader)
 
     # %% TRAIN
-    now = datetime.datetime.today()
-    now_str = f"{now:%Y-%m-%d-%H%M}"
-    dpath_output = Path(cfg.DPATH_SAVE) / now_str
     fpath_record = dpath_output / "best_record.txt"
     dpath_output.mkdir(exist_ok=True)
 
     best_record = {'epoch': 0, 'lr': 0, 'loss': 0, 'acc': 0, 'iou': 0}
 
     lines = cfg.dump()
-    with open(dpath_output / (now_str+".yaml"), "w") as f:
+    with open(dpath_output / ("config.yaml"), "w") as f:
         f.write(lines)
 
     i_save=1
@@ -288,6 +286,35 @@ def main(args):
             i_save += 1
         else:
             torch.save(model.state_dict(), dpath_output / 'model_current.pth')
+
+
+def main(args):
+    cfg = get_cfg_defaults()
+    cfg.merge_from_file(args.config)
+    train_model(cfg)
+
+
+@click.command()
+@click.argument("input_config", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+@click.option("--model-id", "-m", help="Unique name for output model")
+def cli(input_config, output, model_id):
+    cfg = get_cfg_defaults()
+    for c in input_config:
+        cfg.merge_from_file(c)
+    if model_id is not None:
+        cfg.MODEL.ID = model_id
+    if cfg.MODEL.ID is None:
+        timestamp_fmt = "%Y-%m-%d-%H%M"
+        cfg.MODEL.ID = datetime.datetime.now().strftime(timestamp_fmt)
+
+    train_model(cfg)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(cfg.dump())
+
 
 # %% ARGS
 if __name__ == "__main__":

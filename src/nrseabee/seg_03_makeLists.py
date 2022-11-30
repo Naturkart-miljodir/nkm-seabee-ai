@@ -1,8 +1,9 @@
 from pathlib import Path
 
+import click
 import pandas as pd
 
-from seg_defaults import get_cfg_defaults
+from nrseabee.seg_defaults import get_cfg_defaults
 
 
 def write_file_lists_from_summary(fpath_summary: Path, test_ids: list, val_ids: list) -> None:
@@ -19,17 +20,38 @@ def write_file_lists_from_summary(fpath_summary: Path, test_ids: list, val_ids: 
     with open(dpath_save / "list_train.txt", "w") as f:
         f.writelines(line + '\n' for line in bnames_train)
 
+
+def make_lists(cfg):
+    write_file_lists_from_summary(
+        Path(cfg.DPATH_SAVE) / "summary.csv",
+        cfg.LISTS.TEST_IDS,
+        cfg.LISTS.VAL_IDS
+    )
+
+
 def main(args):
     cfg = get_cfg_defaults()
     cfg.merge_from_file(args.config)
     cfg.freeze()
-
-    # isok = input(f"Is summary.csv to be found at {cfg.DPATH_SAVE}? Type 1 for yes, 0 for no: ")
-    # if bool(isok):
     if args.dpath_out is None:
         args.dpath_out = cfg.DPATH_SAVE
-    write_file_lists_from_summary(Path(cfg.DPATH_SAVE) / "summary.csv", args.test_ids, args.val_ids)
-    print(f"Check out {args.dpath_out}")
+    make_lists(cfg)
+
+
+@click.command()
+@click.argument("input_config", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+def cli(input_config, output):
+    cfg = get_cfg_defaults()
+    for c in input_config:
+        cfg.merge_from_file(c)
+    cfg.freeze()
+    make_lists(cfg)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(cfg.dump())
 
 
 # %% ARGS
