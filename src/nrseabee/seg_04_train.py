@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from torch.backends import cudnn
 import albumentations as A
+from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
@@ -190,11 +191,9 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
         raise ValueError(f"{cfg.MODEL.NAME} is not supported")
     return model
 
-# %% MAIN
-def train_model(cfg):
-    dpath_output = Path(cfg.DPATH_SAVE) / cfg.MODEL.ID
-    assert not dpath_output.exists(), f"Model id {cfg.MODEL.ID} not unique"
 
+# %% MAIN
+def train_model(dpath_output, datasetinfo, cfg):
     random_seed(cfg.TRAIN.SEEDS)
     device = torch.device(cfg.TRAIN.DEVICE)
     bins_hist = np.arange(len(cfg.DATASET.CLASSES)+1)
@@ -223,23 +222,45 @@ def train_model(cfg):
     model.to(device)
 
     # %% DATALOADER
-    fpath_train_list = Path(cfg.DPATH_SAVE) / cfg.LIST_TRAIN
-    fpath_val_list = Path(cfg.DPATH_SAVE) / cfg.LIST_VAL
+    all_img_ids = set(datasetinfo.images.keys())
+    test_img_ids = set(datasetinfo.test_ids)
+    val_img_ids = set(datasetinfo.val_ids)
+    train_img_ids = all_img_ids - test_img_ids - val_img_ids
 
-    train_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt=cfg.DATASET.DPATH_GT, 
-                                    fpath_txt=str(fpath_train_list), opt=cfg.TRAIN, ignore_index=cfg.DATASET.IGNORE_INDEX,
-                                    aug=aug_train, cache=True)
-    val_set = TrainSegmDataset(dpath_img=cfg.DATASET.DPATH_IMG, dpath_gt = cfg.DATASET.DPATH_GT, 
-                                    fpath_txt=str(fpath_val_list), opt=cfg.VAL, ignore_index=cfg.DATASET.IGNORE_INDEX,
-                                    aug=aug_val, cache=True)
+    train_set = TrainSegmDataset(
+        datasetinfo,
+        train_img_ids,
+        n_samples=cfg.TRAIN.N_SAMPLES,
+        pre_norm=cfg.TRAIN.PRE_NORM,
+        bands=cfg.TRAIN.BANDS,
+        ignore_index=datasetinfo.get("ignore_index"),
+        aug=aug_train,
+        cache=cfg.TRAIN.CACHE
+    )
+    val_set = TrainSegmDataset(
+        datasetinfo,
+        val_img_ids,
+        n_samples=cfg.VAL.N_SAMPLES,
+        pre_norm=cfg.VAL.PRE_NORM,
+        bands=cfg.VAL.BANDS,
+        ignore_index=datasetinfo.get("ignore_index"),
+        aug=aug_val,
+        cache=cfg.VAL.CACHE
+    )
 
-    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU,
-                                                num_workers=cfg.NUM_WORKERS, shuffle=True, pin_memory=True)
-    val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE_PER_GPU,
-                                                num_workers=cfg.NUM_WORKERS)
+    train_loader = torch.utils.data.DataLoader(
+        train_set,
+        batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU,
+        num_workers=cfg.NUM_WORKERS,
+        shuffle=True,
+        pin_memory=True)
+    val_loader = torch.utils.data.DataLoader(
+        val_set,
+        batch_size=cfg.VAL.BATCH_SIZE_PER_GPU,
+        num_workers=cfg.NUM_WORKERS)
 
     # %% OPTIMZER
-    criterion = ACW_loss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
+    criterion = ACW_loss(ignore_index=datasetinfo.ignore_index).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)
@@ -248,7 +269,7 @@ def train_model(cfg):
 
     # %% TRAIN
     fpath_record = dpath_output / "best_record.txt"
-    dpath_output.mkdir(exist_ok=True)
+    dpath_output.mkdir(exist_ok=True, parents=True)
 
     best_record = {'epoch': 0, 'lr': 0, 'loss': 0, 'acc': 0, 'iou': 0}
 
@@ -295,25 +316,37 @@ def main(args):
 
 
 @click.command()
-@click.argument("input_config", nargs=-1)
+@click.argument("input", nargs=-1,
+                type=click.Path(exists=True, dir_okay=False))
 @click.option("--output", "-o", default=None,
-              help="Filename to write output config")
-@click.option("--model-id", "-m", help="Unique name for output model")
-def cli(input_config, output, model_id):
+              type=click.Path(dir_okay=False),
+              help="Filename to write output")
+@click.option("--config", "-c", default=None, multiple=True,
+              type=click.Path(dir_okay=False))
+def cli(input, output, config):
     cfg = get_cfg_defaults()
-    for c in input_config:
+    for c in config:
         cfg.merge_from_file(c)
-    if model_id is not None:
-        cfg.MODEL.ID = model_id
-    if cfg.MODEL.ID is None:
-        timestamp_fmt = "%Y-%m-%d-%H%M"
-        cfg.MODEL.ID = datetime.datetime.now().strftime(timestamp_fmt)
 
-    train_model(cfg)
+    with open(input[0]) as fid:
+        idict = CN.load_cfg(fid)
+    for ifile in input[1:]:
+        idict.merge_from_file(ifile)
+
+    model_id = idict.get("model_id")
+    if model_id is None:
+        timestamp_fmt = "%Y-%m-%d-%H%M"
+        model_id = datetime.datetime.now().strftime(timestamp_fmt)
+        idict.model_id = model_id
+
+    dpath_output = Path(cfg.DPATH_SAVE) / "models" / model_id
+    assert not dpath_output.exists(), f"Model id {model_id} not unique"
+
+    train_model(dpath_output, idict.dataset, cfg)
 
     if output is not None:
         with open(output, "w") as fid:
-            fid.write(cfg.dump())
+            fid.write(idict.dump())
 
 
 # %% ARGS

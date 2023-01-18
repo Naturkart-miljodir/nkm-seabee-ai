@@ -31,9 +31,20 @@ def read_pngGT_as_uint(fpath: Union[str, Path]) -> np.ndarray:
     return gt
 
 
-def perform_and_save_EDA(fpaths_gt: list, fpaths_img: list, bins: np.ndarray, classes: list) -> pd.DataFrame:
+def perform_and_save_EDA(
+        dataset: CN,
+        bins: np.ndarray,
+        classes: list
+) -> pd.DataFrame:
     dictIm = {}
-    for fpath_gt, fpath_img in zip(fpaths_gt, fpaths_img):
+
+    for img_id, img_info in dataset.images.items():
+        fpath_img = img_info.image_path
+        fpath_gt = img_info.annotation_path
+        if dataset.get("root") is not None:
+            fpath_img = Path(dataset.root) / fpath_img
+            fpath_gt = Path(dataset.root) / fpath_gt
+
         bnameIm = fpath_img.stem
         print(f"checking: {bnameIm}")
 
@@ -51,18 +62,16 @@ def perform_and_save_EDA(fpaths_gt: list, fpaths_img: list, bins: np.ndarray, cl
     return dfEDA
 
 
-def eda(cfg):
-    opt = cfg.DATASET
-    print(opt)
+def eda(dataset, cfg):
     dpath_save = Path(cfg.DPATH_SAVE)
     dpath_save.mkdir(exist_ok=True)
 
-    # isok = input("cfg.DATASET looks ok? Type 1 for yes, 0 for no: ")
+    bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
     # if not bool(isok):
         # raise Exception("Abort!")
-    bins = np.arange(0-0.5, len(opt.CLASSES)+0.5)
-    fpaths_img = sorted(Path(opt.DPATH_IMG).glob("*.tif"))
-    fpaths_gt = sorted(Path(opt.DPATH_GT).glob("*.png"))
+
+    #  if cfg.EDA.SHOW_RANDOM:
+    #      k = random.choice(range(len(fpaths_img)))
 
     if cfg.EDA.SHOW_RANDOM:
         k = random.choice(range(len(fpaths_img)))
@@ -72,10 +81,11 @@ def eda(cfg):
         show_ImgAndGt(img, gt, bins, opt, text)
 
     print("performing EDA...")
-    dfEDA = perform_and_save_EDA(fpaths_gt, fpaths_img, bins, opt.CLASSES)
+    dfEDA = perform_and_save_EDA(dataset, bins, dataset.classes)
 
     hists = dfEDA.iloc[:, 3:].to_numpy()
-    dict_summary = dict(zip(opt.CLASSES, np.round(hists.sum(axis=0)/hists.sum()*100, 2)))
+    dict_summary = dict(zip(dataset.classes, np.round(
+        hists.sum(axis=0) / hists.sum() * 100, 2)))
     print(dict_summary)
     if cfg.EDA.PLOT_HISTS:
         plot_stacked_hist(hists, dfEDA.index.tolist(), opt.CLASSES)
@@ -95,26 +105,36 @@ def main(cfg):
 
 
 @click.command()
-@click.argument("input_config", nargs=-1)
+@click.argument("input", nargs=-1,
+                type=click.Path(exists=True, dir_okay=False))
 @click.option("--output", "-o", default=None,
-              help="Filename to write output config")
+              type=click.Path(dir_okay=False),
+              help="Filename to write output")
+@click.option("--config", "-c", default=None, multiple=True,
+              type=click.Path(dir_okay=False))
 @click.option("--show-random", type=bool, default=None, is_flag=True)
 @click.option("--plot-hists", type=bool, default=None, is_flag=True)
-def cli(input_config, output, show_random, plot_hists):
+def cli(input, output, config, show_random, plot_hists):
     cfg = get_cfg_defaults()
-    for c in input_config:
+    for c in config:
         cfg.merge_from_file(c)
-
     if show_random is not None:
         cfg.EDA.SHOW_RANDOM = show_random
     if plot_hists is not None:
         cfg.EDA.PLOT_HISTS = plot_hists
-    eda(cfg)
+
+    with open(input[0]) as fid:
+        idict = CN.load_cfg(fid)
+
+    for ifile in input[1:]:
+        idict.merge_from_file(ifile)
+
+    eda(idict.dataset, cfg)
     #  print(cfg)
 
     if output is not None:
         with open(output, "w") as fid:
-            fid.write(cfg.dump())
+            fid.write(idict.dump())
 
 # %% ARGS
 if __name__ == "__main__":
