@@ -55,6 +55,9 @@ COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
 USER seabee:seabee
 WORKDIR /home/seabee
 
-COPY docker/docker_entrypoint.sh /home/seabee/
+COPY config /home/seabee/config/
+COPY docker/docker_entrypoint.sh /home/seabee/bin/
 
 ENV PATH ${VIRTUAL_ENV}/bin:${PATH}
+
+ENTRYPOINT ["/home/seabee/bin/docker_entrypoint.sh"]
