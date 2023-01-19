@@ -9,6 +9,7 @@ import pandas as pd
 import rasterio
 from PIL import Image
 from tabulate import tabulate
+from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.utils.util_seg import show_ImgAndGt, plot_stacked_hist
