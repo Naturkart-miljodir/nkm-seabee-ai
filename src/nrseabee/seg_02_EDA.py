@@ -67,12 +67,6 @@ def eda(dataset, cfg):
     dpath_save.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
-    # if not bool(isok):
-        # raise Exception("Abort!")
-
-    #  if cfg.EDA.SHOW_RANDOM:
-    #      k = random.choice(range(len(fpaths_img)))
-
     if cfg.EDA.SHOW_RANDOM:
         k = random.choice(range(len(fpaths_img)))
         img = read_tiff_with_rasterio(fpaths_img[k], bands=cfg.DATASET.BANDS)
