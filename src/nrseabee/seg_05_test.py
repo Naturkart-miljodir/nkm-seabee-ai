@@ -20,6 +20,8 @@ def iter_dataset(datasetinfo: CN, bands: list):
     root = datasetinfo.get("root")
     #  for imid in datasetinfo.test_ids:
     for imid, iminfo in datasetinfo.images.items():
+        if "test_ids" in datasetinfo and imid not in datasetinfo.test_ids:
+            continue
         fpath_img = iminfo.image_path
         fpath_gt = iminfo.get("annotation_path")
         if root is not None:
