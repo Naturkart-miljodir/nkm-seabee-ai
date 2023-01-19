@@ -98,7 +98,6 @@ class TrainSegmDataset(BaseSegmDataset):
             self.gt_cache = {}
 
     def __getitem__(self, i):
-        #  idx = random.choice(np.arange(self.n_imgs))
         # Get a random image id
         imid = np.random.choice(
             list(self.img_ids)
