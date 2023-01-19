@@ -261,6 +261,7 @@ def cli(input, output, config, model_id):
     ts = datetime.now().strftime("%Y-%m-%d-%H%M")
     dpath_model = Path(cfg.DPATH_SAVE) / "models" / model_id
     dpath_result = Path(cfg.DPATH_SAVE) / "results" / model_id / ts
+    dpath_result.mkdir(parents=True, exist_ok=False)
 
     test_model(dpath_model, dpath_result, idict.dataset, cfg)
 
