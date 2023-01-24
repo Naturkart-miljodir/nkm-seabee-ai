@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-CUDAVERSION=11.3.1
+CUDAVERSION=11.6.2
 PYTHONVERSION=3.8.12
 
 if [ $# -ge 1 ]; then
@@ -14,6 +14,7 @@ scriptdir=$(dirname $0)
 dockerfile=${scriptdir}/Dockerfile
 
 echo $PYTHONVERSION
-docker build  -f ${dockerfile} --build-arg CUDAVERSION=${CUDAVERSION} \
+docker build  -f ${dockerfile} \
+       --build-arg CUDAVERSION=${CUDAVERSION} \
        --build-arg PYTHONVERSION=${PYTHONVERSION} \
-       -t nr-seabee-${CUDAVERSION}-${PYTHONVERSION} $(dirname $0)/..
+       -t nr-seabee $(dirname $0)/..

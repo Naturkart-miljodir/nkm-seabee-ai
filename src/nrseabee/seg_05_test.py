@@ -1,4 +1,5 @@
 # %% LIB
+from datetime import datetime
 from pathlib import Path
 import itertools
 
@@ -7,16 +8,29 @@ import numpy as np
 from PIL import Image
 import rasterio
 import torch
+from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
+from nrseabee.utils.util_io import read_tiff
+
 
 # %% FUNC
-def generate_testImg(fpaths_img: Path, bands: list):
-    for fpath in fpaths_img:
-        with rasterio.open(fpath) as f:
-            img = np.dstack(([f.read(b) for b in bands]))
-        yield img
+def iter_dataset(datasetinfo: CN, bands: list):
+    root = datasetinfo.get("root")
+    #  for imid in datasetinfo.test_ids:
+    for imid, iminfo in datasetinfo.images.items():
+        if "test_ids" in datasetinfo and imid not in datasetinfo.test_ids:
+            continue
+        fpath_img = iminfo.image_path
+        fpath_gt = iminfo.get("annotation_path")
+        if root is not None:
+            fpath_img = Path(root) / iminfo.image_path
+            if fpath_gt is not None:
+                fpath_gt = Path(root) / iminfo.annotation_path
+        img = read_tiff(fpath_img, bands)
+        gt = None if fpath_gt is None else read_tiff(fpath_gt)
+        yield imid, img, gt
 
 
 def generate_testGT(fpaths_gt: Path):
@@ -105,17 +119,14 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 
 
 # %% MAIN
-def test_model(cfg):
-    dpath_model = Path(cfg.DPATH_SAVE) / cfg.MODEL.ID
+def test_model(dpath_model, dpath_result, datasetinfo, cfg):
     fpath_yaml = list(dpath_model.glob("*.yaml"))
-    assert len(fpath_yaml) == 1, f"There isn't one .yaml in {dpath_model}"
+    assert len(fpath_yaml) == 1, f"yaml file not found in {dpath_model}"
     print(f"Found .yaml: {str(fpath_yaml[0])}")
 
     model_file = dpath_model / "model_best.pth"
     assert model_file.exists(), f"{model_file} not found"
 
-    dpath_result = dpath_model / "result"
-    dpath_result.mkdir(exist_ok=True)
     print(f"Predictions to be saved in {str(dpath_result)}")
 
     cfg = get_cfg_defaults()
@@ -137,61 +148,79 @@ def test_model(cfg):
     model.to(device)
     model.eval()
 
-    # %% GENERATOR
-    # cfg.DPATH_SAVE = "/home/yil/Data/seabee/oslofjord/output/"
-    # cfg.DATASET.DPATH_GT = "/home/yil/Data/seabee/oslofjord/gts/"
-    # cfg.DATASET.DPATH_IMG = "/home/yil/Data/seabee/oslofjord/images/"
-    flist_test = read_fpath_txt(Path(cfg.DPATH_SAVE) / cfg.LIST_TEST)
-    fpaths_img = [Path(cfg.DATASET.DPATH_IMG) / (_+".tif") for _ in flist_test]
-    fpaths_gt = [Path(cfg.DATASET.DPATH_GT) / (_+".png") for _ in flist_test]
-
-    generatorImg = (generate_testImg(fpaths_img, bands=cfg.TEST.BANDS))
-    generatorGT = (generate_testGT(fpaths_gt))
-
+    odataset = CN()
+    odataset.images = CN()
+    n_t_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
+    n_tp_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
+    n_union_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
     # %% SAVE PRED
-    i=0
-    for img, gt in zip(generatorImg, generatorGT):
+    for imid, img, gt in iter_dataset(datasetinfo, cfg.TEST.BANDS):
         img = (np.float32(img) / 255.)
         if cfg.TRAIN.PRE_NORM:
             img = (img- MEAN) / STD
 
-        pred = predict_one_img_merge_mode(model, img, cfg.TEST, len(cfg.DATASET.CLASSES), device)
+        pred = predict_one_img_merge_mode(
+            model, img, cfg.TEST, len(
+                cfg.DATASET.CLASSES), device)
+        odataset.images["imid"] = CN()
 
-        if cfg.TEST.SHOW:
-            show_GtAndPred(gt, pred, bins_colorbar, cfg.DATASET, title=flist_test[i])
+        #  if cfg.TEST.SHOW:
+        #      show_GtAndPred(
+        #          gt,
+        #          pred,
+        #          bins_colorbar,
+        #          cfg.DATASET,
+        #          title=flist_test[i])
 
-        fpath_save_pred = dpath_result / (flist_test[i]+".png")
+        fpath_save_pred = dpath_result / f"pred_{imid}.png"
         Image.fromarray(pred.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
-        i += 1
+        odataset.images[imid] = CN()
+        odataset.images[imid].annotation_path = str(fpath_save_pred)
 
     # %% SCORES
-    if cfg.TEST.EVAL:
-        n_t_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
-        n_tp_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
-        n_union_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
-        for fpath_gt in fpaths_gt:
-            print(fpath_gt.name)
-            with Image.open(fpath_gt) as f:
-                gt = np.asarray(f, dtype=np.uint8)
-            with Image.open(dpath_result / fpath_gt.name) as f:
-                pred = np.asarray(f, dtype=np.uint8)
+        if cfg.TEST.EVAL:
+            assert gt is not None, (
+                f"Annotation image not specified for {imid}"
+            )
+            gt = gt.astype(np.uint8)
 
-            n_t_i, n_tp_i, n_union_i = compute_counts(gt, pred, bins_class)
+            n_t_i, n_tp_i, n_union_i = compute_counts(
+                gt, pred, bins_class
+            )
 
             n_t_i_accum += n_t_i
             n_tp_i_accum += n_tp_i
             n_union_i_accum += n_union_i
 
-        pA, mA, mIU, fIU = compute_seg_scores(n_t_i_accum, n_tp_i_accum, n_union_i_accum)
+    if cfg.TEST.EVAL:
+        pA, mA, mIU, fIU = compute_seg_scores(
+            n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
-        dict_ACC_IU = {key: value for key, value in zip(["pA", "mA", "mIU", "fIU"], [pA, mA, mIU, fIU])}
+        dict_ACC_IU = {key: value for key, value in zip(
+            ["pA", "mA", "mIU", "fIU"], [pA, mA, mIU, fIU])}
 
-        ious = np.divide(n_tp_i_accum, n_union_i_accum, out=np.zeros_like(n_tp_i_accum), where=n_union_i_accum!=0)
-        dict_IUs = {key: value for key, value in zip(cfg.DATASET.CLASSES, ious*100)}
+        ious = np.divide(
+            n_tp_i_accum,
+            n_union_i_accum,
+            out=np.zeros_like(n_tp_i_accum),
+            where=n_union_i_accum != 0)
+        dict_IUs = {
+            key: value for key,
+            value in zip(
+                cfg.DATASET.CLASSES,
+                ious * 100)}
 
-        accs = np.divide(n_tp_i_accum, n_t_i_accum, out=np.zeros_like(n_tp_i_accum), where=n_t_i_accum!=0)
-        dict_ACCs = {key: value for key, value in zip(cfg.DATASET.CLASSES, accs*100)}
+        accs = np.divide(
+            n_tp_i_accum,
+            n_t_i_accum,
+            out=np.zeros_like(n_tp_i_accum),
+            where=n_t_i_accum != 0)
+        dict_ACCs = {
+            key: value for key,
+            value in zip(
+                cfg.DATASET.CLASSES,
+                accs * 100)}
         # print
         print("***************")
         print("Total scores:")
@@ -204,38 +233,41 @@ def test_model(cfg):
         save_to_csv(dict_ACC_IU, dpath_model / "score_main.csv", precision=2)
         save_to_csv(dict_ACCs, dpath_model / "score_classAcc.csv", precision=2)
         save_to_csv(dict_IUs, dpath_model / "score_classIU.csv", precision=2)
-
-
-def main(args):
-    test_model(cfg)
+        return odataset
 
 
 @click.command()
-@click.argument("input_config", nargs=-1)
+@click.argument("input", nargs=-1)
 @click.option("--output", "-o", default=None,
               help="Filename to write output config")
+@click.option("--config", "-c", default=None, multiple=True,
+              type=click.Path(dir_okay=False))
 @click.option("--model-id", "-m", help="Unique name for output model")
-@click.option("--evaluate/--no-evaluate", default=None,
-              help="add --eval to computer evaluation metrics")
-@click.option("--show/--no-show", default=None,
-              help="add --show for visual comparison GT & pred")
-def cli(input_config, output, model_id, evaluate, show):
+def cli(input, output, config, model_id):
     cfg = get_cfg_defaults()
-    for c in input_config:
+
+    for c in config:
         cfg.merge_from_file(c)
 
-    if model_id is not None:
-        cfg.MODEL.ID = model_id
-    if evaluate is not None:
-        cfg.TEST.EVAL = evaluate
-    if show is not None:
-        cfg.TEST.SHOW = show
+    with open(input[0]) as fid:
+        idict = CN.load_cfg(fid)
+    for ifile in input[1:]:
+        idict.merge_from_file(ifile)
 
-    test_model(cfg)
+    if model_id is None:
+        model_id = idict.get("model_id")
+    assert model_id is not None, "'model_id' is required"
+
+    ts = datetime.now().strftime("%Y-%m-%d-%H%M")
+    dpath_model = Path(cfg.DPATH_SAVE) / "models" / model_id
+    dpath_result = Path(cfg.DPATH_SAVE) / "results" / model_id / ts
+    dpath_result.mkdir(parents=True, exist_ok=False)
+
+    test_model(dpath_model, dpath_result, idict.dataset, cfg)
 
     if output is not None:
         with open(output, "w") as fid:
-            fid.write(cfg.dump())
+            fid.write(idict.dump())
 
 
 # %% ARGS

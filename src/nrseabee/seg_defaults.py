@@ -8,10 +8,8 @@ from yacs.config import CfgNode as CN
 
 _C = CN()
 
-_C.DPATH_SAVE = "./output/"#main output folder. A subsolder will be created for each experiment using timestamp
-_C.LIST_TRAIN = "list_train.txt"
-_C.LIST_VAL ="list_val.txt"
-_C.LIST_TEST ="list_test.txt"
+#main output folder. A subsolder will be created for each experiment using timestamp
+_C.DPATH_SAVE = "/output/"
 
 _C.NUM_WORKERS = 2
 
@@ -41,10 +39,6 @@ _C.EDA = CN()
 _C.EDA.SHOW_RANDOM = False
 _C.EDA.PLOT_HISTS = False
 
-# %% LISTS
-_C.LISTS = CN()
-_C.LISTS.TEST_IDS = [0, 5]
-_C.LISTS.VAL_IDS = [2]
 
 # %% TRAIN
 _C.TRAIN = CN()
@@ -65,6 +59,7 @@ _C.TRAIN.WEIGHT_DECAY = 2e-5
 
 _C.TRAIN.PRINT_FREQ = 400
 _C.TRAIN.SAVE_FREQ = 0.3 #e.g. saves the model every 0.4*1000 (1000 iters per epoch) = 250 iterations
+_C.TRAIN.CACHE = True
 
 # %% VAL
 _C.VAL = CN()
@@ -74,6 +69,8 @@ _C.VAL.SIZE = [448, 448]
 _C.VAL.STRIDE = 100
 _C.VAL.N_SAMPLES = 1000
 _C.VAL.BATCH_SIZE_PER_GPU = 6
+_C.VAL.CACHE = True
+
 
 # %% TEST
 _C.TEST = CN()

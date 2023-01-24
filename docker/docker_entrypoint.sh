@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+
+show_help() {
+    echo "usage: $0 [-h] output input"
+}
+
+TASKS="detection segmentation"
+MODES="train production"
+LOGDIR="/data/work/log"
+LOGFILE="${LOGDIR}/$(date -u '+%Y%m%dT%H%M%S').log"
+
+run_pl() {
+    mkdir -p configs
+    oconfig=$1
+    iconfig=$2
+    shift 2
+    iconf=$iconfig
+    for step in "${@}"; do
+        oconf=configs/${step}.yaml
+        ${step} -c config/config_docker.yaml -o $oconf $iconf
+        if [ $? -ne 0 ]; then
+            echo "step ${step} failed"
+            return 1;
+        fi
+        results+=($oconf)
+        iconf=$oconf
+    done
+    if [ "${oconfig}" = "-" ]; then
+        cat ${oconf}
+    else
+        cp ${oconf} ${oconfig}
+    fi
+}
+
+
+detection_train() {
+    echo "detection train"
+}
+
+
+detection_production() {
+    echo "detection production"
+
+}
+
+
+segmentation_train() {
+    echo "segmentation train"
+    run_pl $1 $2 \
+        nrseabee_seg_EDA \
+        nrseabee_seg_train \
+        nrseabee_seg_test
+}
+
+
+segmentation_production() {
+    echo "segmentation production"
+    run_pl $1 $2 \
+        nrseabee_seg_test
+}
+
+
+while :; do
+    case $1 in
+        -h|--help)
+            show_help
+            exit
+            ;;
+        --bash)
+            bash "$@"
+            exit
+            ;;
+        -?*)
+            show_help
+            echo "Unknown option \"$1\""
+            exit 1
+            ;;
+        --)
+            shift
+            break
+            ;;
+        *)
+            break
+            ;;
+    esac
+    shift
+done
+
+if [ $# -ne 2 ];then
+    echo "Exactly 2 arguments required"
+    show_help
+    exit 1;
+fi
+
+oconfig=$1
+iconfig=$2
+
+
+mkdir /data/work/output
+
+task=$(awk '/task:/ {print $2}' $iconfig)
+echo "task: $task"
+if echo "${TASKS}" | grep -Fvwq "${task}"; then
+    echo "'task' must be one of: ${TASKS}"
+    exit 1;
+fi
+
+mode=$(awk '/mode:/ {print $2}' $iconfig)
+if echo "${MODES}" | grep -Fvwq "${mode}"; then
+    echo "'mode' must be one of: ${MODES}"
+    exit 1;
+fi
+
+${task}_${mode} ${oconfig} ${iconfig}

@@ -1,6 +1,5 @@
-ARG CUDAVERSION=11.3.1
-FROM nvidia/cuda:$CUDAVERSION-base AS pycuda
-ARG PYTHONVERSION=3.8.6
+FROM nvidia/cuda:11.4.3-base-ubuntu20.04 AS pycuda
+ARG PYTHONVERSION=3.8.12
 ARG uid=1018
 ARG gid=202030
 
@@ -39,7 +38,7 @@ ENV VIRTUAL_ENV /opt/venv
 
 RUN python -m venv $VIRTUAL_ENV && \
     . /opt/venv/bin/activate && \
-	pip install torch==1.10.2+cu113 -f https://download.pytorch.org/whl/cu113/torch_stable.html
+	pip install torch torchvision --extra-index-url https://download.pytorch.org/whl/cu114
 
 FROM pycuda AS builder
 
@@ -56,6 +55,9 @@ COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
 USER seabee:seabee
 WORKDIR /home/seabee
 
-COPY docker/docker_entrypoint.sh /home/seabee/
+COPY config /home/seabee/config/
+COPY docker/docker_entrypoint.sh /home/seabee/bin/
 
 ENV PATH ${VIRTUAL_ENV}/bin:${PATH}
+
+ENTRYPOINT ["/home/seabee/bin/docker_entrypoint.sh"]
