@@ -16,11 +16,45 @@ pip install -e .
 
 For torch one should check which version to install according to the compatible cuda verison, and install separately.
 
+## Test
+
+Install tox:
+
+```
+pip install tox
+```
+
+and run test scheme with
+
+```
+tox
+```
+
+## Segmentation
+
+### Train
+
+Create input definition file (input.yaml) and run:
+
+```
+nrseabee_seg_EDA -o eda.yaml input.yaml
+nrseabee_seg_train -o train.yaml eda.yaml
+nrseabee_seg_test -o test.yaml train.yaml
+```
+
+### Production
+
+Create input definition file (input.yaml) and run:
+
+```
+nrseabee_seg_test -o test.yaml input.yaml
+```
+
 ## Docker
 
 Use docker/docker_build.sh to build the software as a docker image.
 
-TODO:
+## TODO
 - complete doc in config\_defaults.py
 - fix score errors when there are empty classes.
 - expand backbones
