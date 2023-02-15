@@ -176,7 +176,7 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
         Image.fromarray(pred.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
         odataset.images[imid] = CN()
-        odataset.images[imid].annotation_path = str(fpath_save_pred)
+        odataset.images[imid].prediction_path = str(fpath_save_pred)
 
     # %% SCORES
         if cfg.TEST.EVAL:
