@@ -162,8 +162,7 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
         pred = predict_one_img_merge_mode(
             model, img, cfg.TEST, len(
                 cfg.DATASET.CLASSES), device)
-        odataset.images["imid"] = CN()
-
+   
         #  if cfg.TEST.SHOW:
         #      show_GtAndPred(
         #          gt,
@@ -175,7 +174,7 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
         fpath_save_pred = dpath_result / f"pred_{imid}.png"
         Image.fromarray(pred.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
-        odataset.images[imid] = CN()
+        odataset.images[imid] = datasetinfo.images[imid]
         odataset.images[imid].prediction_path = str(fpath_save_pred)
 
     # %% SCORES
@@ -233,7 +232,7 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
         save_to_csv(dict_ACC_IU, dpath_model / "score_main.csv", precision=2)
         save_to_csv(dict_ACCs, dpath_model / "score_classAcc.csv", precision=2)
         save_to_csv(dict_IUs, dpath_model / "score_classIU.csv", precision=2)
-        return odataset
+    return odataset
 
 
 @click.command()
@@ -263,7 +262,15 @@ def cli(input, output, config, model_id):
     dpath_result = Path(cfg.DPATH_SAVE) / "results" / model_id / ts
     dpath_result.mkdir(parents=True, exist_ok=False)
 
-    test_model(dpath_model, dpath_result, idict.dataset, cfg)
+    odataset = test_model(dpath_model, dpath_result, idict.dataset, cfg)
+    # root = idict.dataset.root
+    # colors = idict.dataset.colors
+    # classes = idict.dataset.classes
+    # ignore_index = idict.dataset.ignore_index
+    idict.dataset.images = odataset.images
+    # idict.dataset.root = root
+    # idict.datasat.colors =
+
 
     if output is not None:
         with open(output, "w") as fid:
