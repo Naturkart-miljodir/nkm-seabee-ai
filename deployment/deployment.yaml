@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nrseabee
+spec:
+  template:
+    spec:
+      containers:
+      - name: nrseabee
+        image: jarlehr/nrseabee:latest
+        args:
+            - /data/work/output.yml
+            - /home/seabee/config/input_oslofjord_kube.yml
+        resources:
+          requests:
+            memory: "24G"
+            cpu: "1"
+            nvidia.com/gpu: "1"
+          limits:
+            memory: "48G"
+            cpu: "12"
+            nvidia.com/gpu: "1"
+        securityContext:
+            runAsGroup: 219879
+            fsGroup: 219879
+            runAsUser: 1001
+        volumeMounts:
+        - name: persistence
+          mountPath: /data/input
+          subPath: data/
+      imagePullSecrets:
+      - name: jhrsec
+      volumes:
+      - name: persistence
+        persistentVolumeClaim:
+          claimName: 71aea088-9e00-4f3c-adf7-0579fe1c38b8
+          readOnly: true
+      restartPolicy: Never

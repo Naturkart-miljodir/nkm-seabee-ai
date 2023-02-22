@@ -58,3 +58,19 @@ Use docker/docker_build.sh to build the software as a docker image.
 - complete doc in config\_defaults.py
 - fix score errors when there are empty classes.
 - expand backbones
+
+
+## Kubernetes
+
+Install:
+- kubectl
+- nird-toolkit-auth-helper (https://github.com/UNINETTSigma2/nird-toolkit-auth-helper)
+
+Download the "minimal kubeconfig" to ~/.kube/config and run:
+
+  kubectl config use-context nird-trd
+  kubectl config set-context --current --namespace=seabee-ns9879k
+
+Deploying is then possible with:
+
+  kubectl apply -d deployment
