@@ -1,0 +1,19 @@
+mode: train
+task: segmentation
+dataset:
+    root: "/nr/samba/jodata9/pro/seabee/data/2022_niva_runde/"
+    test_ids: ["area_2", "area_4"]
+    val_ids: ["area_5"]
+    ignore_index: 255
+    class_attr: lev2_name
+    code_attr: lev2_code
+    area_attr: subareas
+    images:
+        image_1:
+            image_path: "MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_5bands.tif"
+    annotations: "2022-08-31_Remoy_Annotation.gpkg"
+output_dataset:
+    root: "/local_4tb/seabee/2022_niva_runde/msi_niva/"
+
+
+
