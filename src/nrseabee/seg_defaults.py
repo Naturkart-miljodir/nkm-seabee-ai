@@ -15,11 +15,6 @@ _C.NUM_WORKERS = 2
 
 # %% DATASET
 _C.DATASET = CN()
-
-_C.DATASET.DPATHS_ORG_IMG = []
-_C.DATASET.DPATHS_ORG_GT = []
-_C.DATASET.DPATH_IMG = ""
-_C.DATASET.DPATH_GT = ""
 _C.DATASET.BANDS = [1, 2, 3]
 _C.DATASET.CLASSES = ["Other", "No data", "Brown algae", "Green algae", "Red algae", "Eelgrass", "Rock", "Sand", "Lichen", "Lichen2", "Vegetation", "Beach"]
 _C.DATASET.COLORS = ["lightcyan", "black", "tan", "lawngreen", "red", "none", "lightgrey", "gold", "magenta", "none", "mediumseagreen", "orange"] # check out matplotlib for alternative colors
@@ -86,5 +81,3 @@ _C.TEST.BATCH_SIZE_PER_GPU = 6
 
 def get_cfg_defaults():
     return _C.clone()
-
-
