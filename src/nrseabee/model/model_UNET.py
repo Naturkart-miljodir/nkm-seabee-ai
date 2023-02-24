@@ -75,7 +75,7 @@ class ResUNET(nn.Module):
             planes = (64, 256, 512, 1024, 2048)
             # self.up4 = UpBlock(planes[4], planes[3], planes[2])#1/16, 2048 -> 512
             # self.up4 = UpBlock(planes[4], planes[3], planes[2], dilation=6)#1/16, 2048 -> 512
-            self.up3 = UpBlock(planes[3], planes[2], planes[1])# 1024->256
+            self.up3 = UpBlock(planes[3], planes[2], planes[2])# 1024->256
             self.up2 = UpBlock(planes[2], planes[1], planes[1])#1/4, 512->256
             self.up1 = UpBlock(planes[1], planes[0], planes[0])#1/2, 256->64
             # self.up0 = UpBlock(planes[0], n_features, n_features)#1, 64+64->64
@@ -115,7 +115,9 @@ class ResUNET(nn.Module):
             resnet_pretrained = backbone_resnet.resnet50(pretrained=True)#replace_stride..., DO NOT change num_classes if pretrained
             wP = copy.deepcopy(resnet_pretrained.conv1.state_dict())["weight"]
             for w in self.layer0[0].parameters():
-                w.data.copy_(torch.cat((wP, wP[:,2,:,:].unsqueeze(1)), 1))
+                for i in range(0, in_channels - wP.shape[1]):
+                    wP = torch.cat((wP, wP[:,2,:,:].unsqueeze(1)), 1)
+                w.data.copy_(wP)
 
             self.layer0[1].load_state_dict(resnet_pretrained.bn1.state_dict())
             self.layer1[1].load_state_dict(resnet_pretrained.layer1.state_dict())
