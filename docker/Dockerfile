@@ -38,6 +38,7 @@ ENV VIRTUAL_ENV /opt/venv
 
 RUN python -m venv $VIRTUAL_ENV && \
     . /opt/venv/bin/activate && \
+    pip install minio && \
 	pip install torch torchvision --extra-index-url https://download.pytorch.org/whl/cu114
 
 FROM pycuda AS builder
@@ -48,9 +49,15 @@ COPY setup* /tmp/seabee/
 
 RUN /opt/venv/bin/pip install /tmp/seabee
 
+RUN curl https://dl.min.io/client/mc/release/linux-amd64/mc \
+        --create-dirs \
+        -o /opt/minio/bin/mc && \
+    chmod +x /opt/minio/bin/mc && \
+    chmod -R 755 /opt/minio
 FROM pycuda AS seabee-detection
 
 COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
+COPY --from=builder /opt/minio /opt/minio
 
 USER seabee:seabee
 WORKDIR /home/seabee
@@ -58,6 +65,6 @@ WORKDIR /home/seabee
 COPY config /home/seabee/config/
 COPY docker/docker_entrypoint.sh /home/seabee/bin/
 
-ENV PATH ${VIRTUAL_ENV}/bin:${PATH}
+ENV PATH ${VIRTUAL_ENV}/bin:/opt/minio/bin:${PATH}
 
 ENTRYPOINT ["/home/seabee/bin/docker_entrypoint.sh"]
