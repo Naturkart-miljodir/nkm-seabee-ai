@@ -39,6 +39,10 @@ def cfg(datadir):
     cfg = get_cfg_defaults()
     cfg.merge_from_file("config/config_tox.yaml")
     cfg.DPATH_SAVE = str(datadir / "output")
+    cfg.DPATH_TMP = str(datadir / "tmp")
+    cfg.DPATH_WORK = str(datadir / "work")
+    cfg.DPATH_MODELS = str(datadir / "models")
+    cfg.DPATH_RESULTS = str(datadir / "results")
 
     cfg_file = datadir / "config.yaml"
     with cfg_file.open("w") as fid:
