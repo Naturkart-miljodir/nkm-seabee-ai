@@ -28,7 +28,8 @@ def read_tiff(
 def save_model(
     path: Union[str, Path],
     state_dict: dict,
-    meta: Union[CN, dict]
+    meta: Union[CN, dict],
+    cfg: CN
 ):
     if isinstance(meta, dict):
         meta = CN(meta, new_allowed=True)
@@ -41,6 +42,7 @@ def save_model(
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("state_dict.pth", buffer.read())
         zf.writestr("meta.yml", meta.dump())
+        zf.writestr("cfg.yml", cfg.dump())
 
 
 def load_model(
@@ -52,7 +54,10 @@ def load_model(
         meta = CN.load_cfg(
             zf.read("meta.yml").decode("utf8")
         )
-        return state_dict, meta
+        cfg = CN.load_cfg(
+            zf.read("cfg.yml").decode("utf8")
+        )
+        return state_dict, meta, cfg
 
 
 def export_model(model_path, model_id, cfg):

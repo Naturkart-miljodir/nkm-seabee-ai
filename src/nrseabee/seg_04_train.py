@@ -328,7 +328,8 @@ def train_model(dpath_output, datasetinfo, cfg):
         save_model(
             dpath_epoch,
             model.state_dict(),
-            output_meta
+            output_meta,
+            cfg
         )
         dpath_current.unlink(missing_ok=True)
         dpath_epoch.link_to(dpath_current)

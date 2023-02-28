@@ -133,9 +133,15 @@ def test_model(fpath_model, dpath_result, datasetinfo, cfg):
     bins_colorbar = bins_class-0.5
 
     # %% MODEL
-    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
+    state_dict, _, model_cfg = util_io.load_model(fpath_model)
+    model = load_model(
+        in_channels=len(model_cfg.TRAIN.BANDS),
+        n_classes=len(model_cfg.DATASET.CLASSES),
+        model_name=model_cfg.MODEL.NAME,
+        backbone=model_cfg.MODEL.BACKBONE,
+        pretrained_local=model_cfg.MODEL.PRETRAINED
+    )
 
-    state_dict, _ = util_io.load_model(fpath_model)
     model.load_state_dict(state_dict)
     #  model.load_state_dict(torch.load(model_file))
     # model.load_state_dict(torch.load(dpath_model / "model_best.pth"))
