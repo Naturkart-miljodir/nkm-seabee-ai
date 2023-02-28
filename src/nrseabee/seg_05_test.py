@@ -259,7 +259,7 @@ def cli(input, output, config, model_id):
 
     ts = datetime.now().strftime("%Y-%m-%d-%H%M")
     dpath_model = util_io.import_model(model_id, cfg)
-    dpath_result = Path(cfg.DPATH_SAVE) / "results" / model_id / ts
+    dpath_result = Path(cfg.DPATH_WORK) / "results" / model_id / ts
     dpath_result.mkdir(parents=True, exist_ok=False)
 
     odataset = test_model(dpath_model, dpath_result, idict.dataset, cfg)

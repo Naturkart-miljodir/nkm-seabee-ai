@@ -380,7 +380,7 @@ def cli(input, output, config):
 
     model_id = idict.get("model_id", default_model_id())
     dpath_work = Path(cfg.DPATH_WORK) / "models" / model_id
-    dpath_work.mkdir(exist_ok=True)
+    dpath_work.mkdir(exist_ok=True, parents=True)
 
     dpath_best = train_model(dpath_work, idict.dataset, cfg)
 

@@ -62,6 +62,7 @@ def load_model(
 
 def export_model(model_path, model_id, cfg):
     dpath_export = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+    dpath_export.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(model_path, dpath_export)
 
 
