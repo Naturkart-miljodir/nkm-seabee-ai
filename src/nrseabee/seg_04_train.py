@@ -320,8 +320,8 @@ def train_model(dpath_output, datasetinfo, cfg):
         output_meta = dict(
             epoch=epoch,
             loss=f"{mloss:.6f}",
-            acc=str(macc),
-            iou=str(miou)
+            acc=f"{macc:.6f}",
+            iou=f"{miou:.6f}"
         )
         dpath_epoch = dpath_output / f'model_{epoch}.zip'
 
