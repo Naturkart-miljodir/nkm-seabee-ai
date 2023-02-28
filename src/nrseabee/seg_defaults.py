@@ -8,8 +8,17 @@ from yacs.config import CfgNode as CN
 
 _C = CN()
 
-#main output folder. A subsolder will be created for each experiment using timestamp
-_C.DPATH_SAVE = "/output/"
+# This is deprecated. Use one of the other DPATH_*
+_C.DPATH_SAVE = "/output"
+
+# Temporary directory for files with livespan less than script
+_C.DPATH_TMP = "/tmp"
+# Directory for files with livespan equal to process chain
+_C.DPATH_WORK = "/work"
+# Directory for DL model parameters
+_C.DPATH_MODELS = "/models"
+# Directory for final results
+_C.DPATH_RESULTS = "/results"
 
 _C.NUM_WORKERS = 2
 

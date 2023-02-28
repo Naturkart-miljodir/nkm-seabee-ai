@@ -16,9 +16,16 @@ from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
 from nrseabee.loss.seabee_Loss import ACW_loss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
+from nrseabee.utils.util_io import save_model, export_model
 
+
+TIMESTAMP_FMT = "%Y-%m-%d-%H%M"
 
 # %% FUNC
+def default_model_id():
+    return datetime.datetime.now().strftime(TIMESTAMP_FMT)
+
+
 def update_best_record(best_record, **kwargs):
     "loss: validation loss, acc: m_acc, iou: m_iou"
     best_record.update({key: value for key, value in kwargs.items()})
@@ -277,36 +284,74 @@ def train_model(dpath_output, datasetinfo, cfg):
     with open(dpath_output / ("config.yaml"), "w") as f:
         f.write(lines)
 
-    i_save=1
-    save_interval = int(cfg.TRAIN.MAX_EPOCH*cfg.TRAIN.SAVE_FREQ)
+    dpath_best = dpath_output / 'model_best.zip'
+    dpath_current = dpath_output / 'model_current.zip'
     for epoch in range(cfg.TRAIN.MAX_EPOCH):
         # keep lr above certain level
         cfg.TRAIN.LR = optimizer.param_groups[0]['lr']
         if cfg.TRAIN.LR < 3.28e-6:
             cfg.TRAIN.LR = float(3.08e-6 / np.sqrt(3.0))
 
-        train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, max_iter, cfg.TRAIN)
+        train_one_epoch(
+            train_loader,
+            model,
+            criterion,
+            optimizer,
+            lr_scheduler,
+            device,
+            epoch,
+            max_iter,
+            cfg.TRAIN
+        )
 
-        mloss, macc, miou = validate_one_epoch(val_loader, model, criterion, device, cfg.TRAIN.PRINT_FREQ, epoch, bins_hist)
+        mloss, macc, miou = validate_one_epoch(
+            val_loader,
+            model,
+            criterion,
+            device,
+            cfg.TRAIN.PRINT_FREQ,
+            epoch,
+            bins_hist
+        )
 
         # update lr
         lr_scheduler.step()
 
+        output_meta = dict(
+            epoch=epoch,
+            loss=f"{mloss:.6f}",
+            acc=f"{macc:.6f}",
+            iou=f"{miou:.6f}"
+        )
+        dpath_epoch = dpath_output / f'model_{epoch}.zip'
+
+        save_model(
+            dpath_epoch,
+            model.state_dict(),
+            output_meta,
+            cfg
+        )
+        dpath_current.unlink(missing_ok=True)
+        dpath_epoch.link_to(dpath_current)
+
         # save best_record & model
         if macc > best_record["acc"] or miou > best_record["iou"]:
-            update_best_record(best_record, epoch=epoch, loss=mloss, acc=macc, iou=miou)
+            update_best_record(
+                best_record,
+                epoch=epoch,
+                loss=mloss,
+                acc=macc,
+                iou=miou
+            )
 
             with open(fpath_record, 'a') as f:
                 line="epoch_{epoch}_loss_{loss:.6f}_acc_{acc:.4f}_iou_{iou:.4f}".format(**best_record)
                 f.write(line + '\n')
 
-            torch.save(model.state_dict(), dpath_output / 'model_best.pth')
+            dpath_best.unlink(missing_ok=True)
+            dpath_epoch.link_to(dpath_best)
             print("Best record and model updated!")
-        elif epoch == save_interval*i_save:
-            torch.save(model.state_dict(), dpath_output / f'model_epoch_{epoch}.pth')
-            i_save += 1
-        else:
-            torch.save(model.state_dict(), dpath_output / 'model_current.pth')
+    return dpath_best
 
 
 def main(args):
@@ -333,30 +378,15 @@ def cli(input, output, config):
     for ifile in input[1:]:
         idict.merge_from_file(ifile)
 
-    model_id = idict.get("model_id")
-    if model_id is None:
-        timestamp_fmt = "%Y-%m-%d-%H%M"
-        model_id = datetime.datetime.now().strftime(timestamp_fmt)
-        idict.model_id = model_id
+    model_id = idict.get("model_id", default_model_id())
+    dpath_work = Path(cfg.DPATH_WORK) / "models" / model_id
+    dpath_work.mkdir(exist_ok=True, parents=True)
 
-    dpath_output = Path(cfg.DPATH_SAVE) / "models" / model_id
-    assert not dpath_output.exists(), f"Model id {model_id} not unique"
+    dpath_best = train_model(dpath_work, idict.dataset, cfg)
 
-    train_model(dpath_output, idict.dataset, cfg)
+    export_model(dpath_best, model_id, cfg)
 
     if output is not None:
+        idict.model_id = model_id
         with open(output, "w") as fid:
             fid.write(idict.dump())
-
-
-# %% ARGS
-if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Train using .yaml config")
-    parser.add_argument("--config", "-c", type=str, required=True, metavar="config_seg.yaml", help="specify path to config file")
-    args = parser.parse_args()
-
-    main(args)
-
-# %% END

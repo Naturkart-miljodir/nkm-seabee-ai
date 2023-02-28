@@ -13,6 +13,7 @@ from yacs.config import CfgNode as CN
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
 from nrseabee.utils.util_io import read_tiff
+from nrseabee.utils import util_io
 
 
 # %% FUNC
@@ -119,18 +120,8 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 
 
 # %% MAIN
-def test_model(dpath_model, dpath_result, datasetinfo, cfg):
-    fpath_yaml = list(dpath_model.glob("*.yaml"))
-    assert len(fpath_yaml) == 1, f"yaml file not found in {dpath_model}"
-    print(f"Found .yaml: {str(fpath_yaml[0])}")
-
-    model_file = dpath_model / "model_best.pth"
-    assert model_file.exists(), f"{model_file} not found"
-
+def test_model(fpath_model, dpath_result, datasetinfo, cfg):
     print(f"Predictions to be saved in {str(dpath_result)}")
-
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(fpath_yaml[0])
 
     if len(cfg.TRAIN.BANDS) > 3:
         cfg.TRAIN.PRE_NORM = False
@@ -142,8 +133,17 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
     bins_colorbar = bins_class-0.5
 
     # %% MODEL
-    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES), model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
-    model.load_state_dict(torch.load(model_file))
+    state_dict, _, model_cfg = util_io.load_model(fpath_model)
+    model = load_model(
+        in_channels=len(model_cfg.TRAIN.BANDS),
+        n_classes=len(model_cfg.DATASET.CLASSES),
+        model_name=model_cfg.MODEL.NAME,
+        backbone=model_cfg.MODEL.BACKBONE,
+        pretrained_local=model_cfg.MODEL.PRETRAINED
+    )
+
+    model.load_state_dict(state_dict)
+    #  model.load_state_dict(torch.load(model_file))
     # model.load_state_dict(torch.load(dpath_model / "model_best.pth"))
     model.to(device)
     model.eval()
@@ -162,7 +162,7 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
         pred = predict_one_img_merge_mode(
             model, img, cfg.TEST, len(
                 cfg.DATASET.CLASSES), device)
-   
+
         #  if cfg.TEST.SHOW:
         #      show_GtAndPred(
         #          gt,
@@ -229,9 +229,9 @@ def test_model(dpath_model, dpath_result, datasetinfo, cfg):
         print("Class-ACC:")
         print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_ACCs.items()))
         # save csv
-        save_to_csv(dict_ACC_IU, dpath_model / "score_main.csv", precision=2)
-        save_to_csv(dict_ACCs, dpath_model / "score_classAcc.csv", precision=2)
-        save_to_csv(dict_IUs, dpath_model / "score_classIU.csv", precision=2)
+        save_to_csv(dict_ACC_IU, dpath_result / "score_main.csv", precision=2)
+        save_to_csv(dict_ACCs, dpath_result / "score_classAcc.csv", precision=2)
+        save_to_csv(dict_IUs, dpath_result / "score_classIU.csv", precision=2)
     return odataset
 
 
@@ -258,8 +258,8 @@ def cli(input, output, config, model_id):
     assert model_id is not None, "'model_id' is required"
 
     ts = datetime.now().strftime("%Y-%m-%d-%H%M")
-    dpath_model = Path(cfg.DPATH_SAVE) / "models" / model_id
-    dpath_result = Path(cfg.DPATH_SAVE) / "results" / model_id / ts
+    dpath_model = util_io.import_model(model_id, cfg)
+    dpath_result = Path(cfg.DPATH_WORK) / "results" / model_id / ts
     dpath_result.mkdir(parents=True, exist_ok=False)
 
     odataset = test_model(dpath_model, dpath_result, idict.dataset, cfg)
@@ -275,17 +275,3 @@ def cli(input, output, config, model_id):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
-
-
-# %% ARGS
-if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Predict (and evaluate) files in list_test.txt")
-    parser.add_argument("--model", "-m", required=True, type=str, metavar="./output/2021-12-09-1804/model_best.pth", help="specify the path to the model")
-    parser.add_argument("--eval", action="store_true", help="add --eval to computer evaluation metrics")
-    parser.add_argument("--show", action="store_true", help="add --show for visual comparison GT & pred")
-    args = parser.parse_args()
-
-    main(args)
-# %% END
