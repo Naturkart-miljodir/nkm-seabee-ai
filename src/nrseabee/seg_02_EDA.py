@@ -64,7 +64,7 @@ def perform_and_save_EDA(
 
 
 def eda(dataset, cfg):
-    dpath_save = Path(cfg.DPATH_SAVE)
+    dpath_save = Path(cfg.DPATH_WORK) / "eda"
     dpath_save.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
@@ -83,7 +83,7 @@ def eda(dataset, cfg):
         hists.sum(axis=0) / hists.sum() * 100, 2)))
     print(dict_summary)
     if cfg.EDA.PLOT_HISTS:
-        plot_stacked_hist(hists, dfEDA.index.tolist(), opt.CLASSES)
+        plot_stacked_hist(hists, dfEDA.index.tolist(), dataset.classes)
 
     fpath_csv = dpath_save / "summary.csv"
     dfEDA.to_csv(fpath_csv)

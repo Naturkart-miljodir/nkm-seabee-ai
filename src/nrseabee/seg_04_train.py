@@ -15,6 +15,7 @@ from yacs.config import CfgNode as CN
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
 from nrseabee.loss.seabee_Loss import ACW_loss
+from nrseabee.loss.combo_loss import ComboLoss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
 from nrseabee.utils.util_io import save_model, export_model
 
@@ -170,7 +171,7 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
             avg_acc.update(acc1[0])
 
             # compute & record miou
-            gt =targets.data.squeeze(0).cpu().numpy()
+            gt = targets.data.squeeze(0).cpu().numpy()
             pred = outputs.data.max(1)[1].squeeze(1).squeeze(0).cpu().numpy()
             iou = compute_iou(pred, gt, bins_hist)
             avg_iou.update(iou.mean())
@@ -224,8 +225,12 @@ def train_model(dpath_output, datasetinfo, cfg):
     ])
 
     # %% LOAD MODEL
-    model = load_model(in_channels=len(cfg.TRAIN.BANDS), n_classes=len(cfg.DATASET.CLASSES),
-                model_name=cfg.MODEL.NAME, backbone=cfg.MODEL.BACKBONE, pretrained_local=cfg.MODEL.PRETRAINED)
+    model = load_model(
+                       in_channels=len(cfg.TRAIN.BANDS),
+                       n_classes=len(cfg.DATASET.CLASSES),
+                       model_name=cfg.MODEL.NAME,
+                       backbone=cfg.MODEL.BACKBONE,
+                       pretrained_local=cfg.MODEL.PRETRAINED)
     model.to(device)
 
     # %% DATALOADER
@@ -267,7 +272,8 @@ def train_model(dpath_output, datasetinfo, cfg):
         num_workers=cfg.NUM_WORKERS)
 
     # %% OPTIMZER
-    criterion = ACW_loss(ignore_index=datasetinfo.ignore_index).to(device)
+    # criterion = ACW_loss(ignore_index=datasetinfo.ignore_index).to(device)
+    criterion = ComboLoss(ignore_index=datasetinfo.ignore_index).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)
@@ -378,7 +384,8 @@ def cli(input, output, config):
     for ifile in input[1:]:
         idict.merge_from_file(ifile)
 
-    model_id = idict.get("model_id", default_model_id())
+    model_id = idict.get("model", CN()).get("id", default_model_id())
+    idict.setdefault("model", CN()).id = model_id
     dpath_work = Path(cfg.DPATH_WORK) / "models" / model_id
     dpath_work.mkdir(exist_ok=True, parents=True)
 
@@ -387,6 +394,5 @@ def cli(input, output, config):
     export_model(dpath_best, model_id, cfg)
 
     if output is not None:
-        idict.model_id = model_id
         with open(output, "w") as fid:
             fid.write(idict.dump())
