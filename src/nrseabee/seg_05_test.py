@@ -254,7 +254,7 @@ def cli(input, output, config, model_id):
         idict.merge_from_file(ifile)
 
     if model_id is None:
-        model_id = idict.get("model_id")
+        model_id = idict.get("model", CN()).get("id")
     assert model_id is not None, "'model_id' is required"
 
     ts = datetime.now().strftime("%Y-%m-%d-%H%M")
@@ -263,14 +263,7 @@ def cli(input, output, config, model_id):
     dpath_result.mkdir(parents=True, exist_ok=False)
 
     odataset = test_model(dpath_model, dpath_result, idict.dataset, cfg)
-    # root = idict.dataset.root
-    # colors = idict.dataset.colors
-    # classes = idict.dataset.classes
-    # ignore_index = idict.dataset.ignore_index
     idict.dataset.images = odataset.images
-    # idict.dataset.root = root
-    # idict.datasat.colors =
-
 
     if output is not None:
         with open(output, "w") as fid:

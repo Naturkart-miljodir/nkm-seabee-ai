@@ -13,12 +13,13 @@ from nrseabee.seg_defaults import get_cfg_defaults
 
 def pre_process(idict, cfg):
     dataset = idict.dataset
-    output_dataset = idict.output_dataset
+    output_dataset = Path(cfg.DPATH_WORK) / "dataset"
 
     main_path = dataset.root
     images = dataset.images
 
     # Loop all images for dataset
+    up, down, left, right = -np.inf, np.inf, np.inf, -np.inf
     for i, img_i in enumerate(images.keys()):
         img_path = Path(main_path) / images[img_i].image_path
 
@@ -30,16 +31,10 @@ def pre_process(idict, cfg):
             n_bands = src.count
             nodata_value = src.nodata
 
-        if i == 0:
-            up = transform[5]
-            left = transform[2]
-            down = up + transform[4]*h
-            right = left + transform[0]*w
-        else:
-            up = max(up, transform[5])
-            left = min(left, transform[2])
-            down = min(down, transform[5] + transform[4]*h)
-            right = max(right, transform[2] + transform[0]*w)
+        up = max(up, transform[5])
+        left = min(left, transform[2])
+        down = min(down, transform[5] + transform[4]*h)
+        right = max(right, transform[2] + transform[0]*w)
         transform = rasterio.Affine(transform[0], transform[1], left,
                                     transform[3], transform[4], up)
         h = np.ceil((down-up)/transform[4]).astype(int)
@@ -90,8 +85,8 @@ def pre_process(idict, cfg):
         anno_mask = mask.astype(np.uint8)
 
         # Output files
-        os.makedirs(output_dataset.root, exist_ok=True)
-        output_subareas_name = Path(output_dataset.root) / "subareas.tif"
+        Path.mkdir(output_dataset, parents=True, exist_ok=True)
+        output_subareas_name = output_dataset / "subareas.tif"
         profile.update({'height': h, 'width': w, 'count': 1,
                         'transform': transform, 'dtype': np.uint8,
                         'nodata': dataset.ignore_index})
@@ -111,8 +106,8 @@ def pre_process(idict, cfg):
                 profile.update({'height': max_y-min_y, 'width': max_x-min_x,
                                 'transform': transform_win})
 
-            output_image_path = Path(output_dataset.root) / "images"
-            os.makedirs(output_image_path, exist_ok=True)
+            output_image_path = output_dataset / "images"
+            Path.mkdir(output_image_path, parents=True, exist_ok=True)
             output_img_name = Path.joinpath(output_image_path, "subarea_" +
                                             str(id_subarea) + ".tif")
 
@@ -149,8 +144,9 @@ def pre_process(idict, cfg):
                            dtype=anno_mask.dtype, driver="GTiff")
             anno_mask_id = anno_mask[min_y:max_y, min_x:max_x]
             anno_mask_id[img_out[0] == nodata_value] = dataset.ignore_index
-            output_anno_path = Path(output_dataset.root) / "annotations" / dataset.class_attr
-            os.makedirs(output_anno_path, exist_ok=True)
+            output_anno_path = output_dataset / "annotations" / dataset.class_attr
+            Path.mkdir(output_anno_path, parents=True, exist_ok=True)
+
             output_anno_name = Path.joinpath(output_anno_path, "subarea_" +
                                              str(id_subarea) + ".tif")
             with rasterio.open(output_anno_name, "w", **profile) as dst:
@@ -158,13 +154,18 @@ def pre_process(idict, cfg):
 
     test_ids_str = ["area_" + str(id) for id in dataset.test_ids]
     val_ids_str = ["area_" + str(id) for id in dataset.val_ids]
-    odict = CN(init_dict={"mode": idict.mode, "task": idict.task,
-                          "dataset": {"root": output_dataset.root,
+    odict = CN(init_dict={"mode": idict.mode,
+                          "task": idict.task,
+                          "dataset": {"root": str(output_dataset),
                                       "ignore_index": dataset.ignore_index,
                                       "test_ids": test_ids_str,
                                       "val_ids": val_ids_str,
                                       "codes": codes.tolist(),
                                       "classes": classes}})
+    if "model" in idict:
+        odict.model = CN()
+        odict.model = idict.model
+
     images = {}
     for id_subarea in subareas_indices:
         subarea = "area_" + str(id_subarea)

@@ -93,9 +93,8 @@ class TrainSegmDataset(BaseSegmDataset):
 
         self.bands = bands
         self.cache = cache
-        if self.cache:
-            self.img_cache = {}
-            self.gt_cache = {}
+        self.img_cache = {}
+        self.gt_cache = {}
 
     def __getitem__(self, i):
         # Get a random image id
@@ -120,7 +119,7 @@ class TrainSegmDataset(BaseSegmDataset):
             gt = self.gt_cache[imid]
         else:
             gt = read_tiff(fpath_gt)
-            gt = (gt + 1).astype("uint8")
+            gt = gt.astype(int)
             if self.cache:
                 self.gt_cache[imid] = gt
 

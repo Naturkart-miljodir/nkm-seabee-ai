@@ -2,6 +2,7 @@ DPATH_SAVE: /data/work/output/
 DPATH_WORK: /data/work
 DPATH_MODELS: /data/models
 DPATH_RESULTS: /data/results
+DPATH_PRETRAINED: /data/pretrained
 TRAIN:
     DEVICE: "cuda:0"
     BATCH_SIZE_PER_GPU: 2
