@@ -58,7 +58,7 @@ def perform_and_save_EDA(
 
         dictIm.setdefault(bnameIm, {"shape": img.shape, "mean": np.round(mean, 0).tolist(), "std": np.round(std, 0).tolist()})
         dictIm[bnameIm].update(dict(zip(classes, hist)))
-        dictIm[bnameIm].update(dict(zip([_ + "(%)" for _ in classes], hist_perc)))
+        dictIm[bnameIm].update(dict(zip([c + "(%)" for c in classes], hist_perc)))
 
     dfEDA = pd.DataFrame.from_dict(dictIm, orient="index")
     return dfEDA
@@ -88,14 +88,14 @@ def eda(dataset, cfg):
     a = df_tmp.iloc[:, :-1].div(df_tmp["sum"], axis=0) * 100
 
     bnamesTest = [
-        Path(dataset.images[_]["annotation_path"]).stem
-        for _ in dataset.images.keys()
-        if _ in dataset.test_ids
+        Path(dataset.images[k]["annotation_path"]).stem
+        for k in dataset.images.keys()
+        if k in dataset.test_ids
     ]
     bnamesTrain = [
-        Path(dataset.images[_]["annotation_path"]).stem
-        for _ in dataset.images.keys()
-        if _ not in dataset.test_ids + dataset.val_ids
+        Path(dataset.images[k]["annotation_path"]).stem
+        for k in dataset.images.keys()
+        if k not in dataset.test_ids + dataset.val_ids
     ]
 
     dfTest = dfEDA.loc[bnamesTest, dataset.classes]
