@@ -51,15 +51,16 @@ def perform_and_save_EDA(
 
         img = read_tiff_with_rasterio(fpath_img, bands=None)
         mean, std = img.mean(axis=(0, 1)), img.std(axis=(0, 1))
-        dictIm.setdefault(bnameIm, {"shape": img.shape, "mean": np.round(mean, 0).tolist(), "std": np.round(std, 0).tolist()})
 
         gt = read_pngGT_as_uint(fpath_gt)
         hist = np.histogram(gt.ravel(), bins=bins, density=False)[0]
+        hist_perc = np.round(hist / hist.sum() * 100, 2)
+
+        dictIm.setdefault(bnameIm, {"shape": img.shape, "mean": np.round(mean, 0).tolist(), "std": np.round(std, 0).tolist()})
         dictIm[bnameIm].update(dict(zip(classes, hist)))
+        dictIm[bnameIm].update(dict(zip([c + "(%)" for c in classes], hist_perc)))
 
     dfEDA = pd.DataFrame.from_dict(dictIm, orient="index")
-    for key in classes:
-        dfEDA[key] = dfEDA[key].astype(int)
     return dfEDA
 
 
@@ -78,12 +79,41 @@ def eda(dataset, cfg):
     print("performing EDA...")
     dfEDA = perform_and_save_EDA(dataset, bins, dataset.classes)
 
-    hists = dfEDA.iloc[:, 3:].to_numpy()
-    dict_summary = dict(zip(dataset.classes, np.round(
-        hists.sum(axis=0) / hists.sum() * 100, 2)))
-    print(dict_summary)
     if cfg.EDA.PLOT_HISTS:
         plot_stacked_hist(hists, dfEDA.index.tolist(), dataset.classes)
+
+    # without IGNORE class
+    df_tmp = dfEDA.loc[:, dataset.classes]
+    df_tmp["sum"] = df_tmp.sum(axis=1)
+    a = df_tmp.iloc[:, :-1].div(df_tmp["sum"], axis=0) * 100
+
+    bnamesTest = [
+        Path(dataset.images[k]["annotation_path"]).stem
+        for k in dataset.images.keys()
+        if k in dataset.test_ids
+    ]
+    bnamesTrain = [
+        Path(dataset.images[k]["annotation_path"]).stem
+        for k in dataset.images.keys()
+        if k not in dataset.test_ids + dataset.val_ids
+    ]
+
+    dfTest = dfEDA.loc[bnamesTest, dataset.classes]
+    dfTest.loc["Test (%)"] = (
+        dfTest.sum(axis=0).div(dfTest.sum(axis=1).sum(), axis=0) * 100
+    )
+
+    dfTrain = dfEDA.loc[bnamesTrain, dataset.classes]
+    dfTrain.loc["Train (%)"] = (
+        dfTrain.sum(axis=0).div(dfTrain.sum(axis=1).sum(), axis=0) * 100
+    )
+
+    df_check = pd.concat([dfTrain.loc["Train (%)"], dfTest.loc["Test (%)"]], axis=1).T
+    for k in df_check.columns:
+        a = df_check.loc["Train (%)", k]
+        b = df_check.loc["Test (%)", k]
+        if a < b * 0.1:
+            print(f"Warning: class {k} is {a:.2f}% in Train, but {b:.2f}% in Test!!")
 
     fpath_csv = dpath_save / "summary.csv"
     dfEDA.to_csv(fpath_csv)

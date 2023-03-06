@@ -213,8 +213,6 @@ def train_model(dpath_output, datasetinfo, cfg):
         A.HorizontalFlip(p=0.5),
         A.RandomRotate90(p=0.5),
         A.Transpose(p=0.5),
-        A.ShiftScaleRotate(p=0.2, rotate_limit=10, scale_limit=0.1),
-        A.MedianBlur(p=0.2),
         A.CoarseDropout(p=0.2)
     ])
     aug_val = A.Compose([

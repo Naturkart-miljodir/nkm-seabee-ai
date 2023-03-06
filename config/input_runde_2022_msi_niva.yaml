@@ -18,6 +18,3 @@ dataset:
         image_1:
             image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_5bands.tif
     annotations: 2022-08-31_Remoy_Annotation.gpkg
-
-
-
