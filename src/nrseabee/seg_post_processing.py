@@ -66,10 +66,11 @@ def cli(input, output, config, model_id):
         idict.merge_from_file(ifile)
 
     if model_id is None:
-        model_id = idict.get("model_id")
+        model_id = idict.get("model", CN()).get("id")
+    assert model_id is not None, "'model_id' is required"
 
     ts = datetime.now().strftime("%Y-%m-%d-%H%M")
-    dpath_result = Path(cfg.DPATH_SAVE) / "results" / model_id / ts
+    dpath_result = Path(cfg.DPATH_WORK) / "results" / model_id / ts
     dpath_result.mkdir(parents=True, exist_ok=False)
 
     georeference_output(dpath_result, idict, cfg)
