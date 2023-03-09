@@ -325,7 +325,9 @@ def train_model(dpath_output, datasetinfo, cfg):
             epoch=epoch,
             loss=f"{mloss:.6f}",
             acc=f"{macc:.6f}",
-            iou=f"{miou:.6f}"
+            iou=f"{miou:.6f}",
+            codes=datasetinfo["codes"],
+            classes=datasetinfo["classes"]
         )
         dpath_epoch = dpath_output / f'model_{epoch}.zip'
 
