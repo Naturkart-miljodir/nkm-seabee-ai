@@ -8,6 +8,7 @@ import numpy as np
 from matplotlib.colors import to_hex, to_rgb
 import os
 
+
 def georeference_output(dpath_result, idict, cfg):
 
     # colors = idict.dataset.colors
@@ -31,12 +32,11 @@ def georeference_output(dpath_result, idict, cfg):
         
         with rasterio.open(pred_img_fn, "r") as src:
             pred_img = src.read()
-
-        pred_img[0][img==nodata] = idict.dataset.ignore_index
+        pred_img[0][img == nodata] = idict.dataset.ignore_index
         pred_img_code = np.zeros_like(pred_img).astype(np.uint16)
         for i, code in enumerate(codes):
-            pred_img_code[pred_img==i] = code
-        pred_img_code[pred_img==255] = 0
+            pred_img_code[pred_img == i] = code
+        pred_img_code[pred_img == 255] = 0
    
         profile.update(count=1, dtype=np.uint16, nodata=idict.dataset.ignore_index)
         out_img_name = "pred_img_" + imid + ".tif"

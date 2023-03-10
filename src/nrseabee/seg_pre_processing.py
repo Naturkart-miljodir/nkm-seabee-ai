@@ -53,7 +53,8 @@ def pro_process_no_annotation(idict, cfg):
 
         img_fn = img_i + ".tif"
         out_img_fn = output_dataset / "images" / img_fn
-
+        nodata = idict.get("dataset").get("nodata", profile["nodata"])
+        profile.update({'nodata': nodata})
         with rasterio.open(out_img_fn, "w", **profile) as dst:
             dst.write(img)
         out_images[img_i] = {"image_path": str(out_img_fn)}
@@ -187,8 +188,9 @@ def pre_process_annotation(idict, cfg):
                     img_sub[img_n > 0] = img_n[img_n > 0]
                     img_out[:, start_row:img_n.shape[1],
                             start_col:(start_col+img_n.shape[2])] = img_sub
-
+            nodata = idict.get("dataset").get("nodata", profile["nodata"])
             profile.update(compress="lzw", count=img_out.shape[0],
+                           nodata=nodata,
                            dtype=img_out.dtype, driver="GTiff")
             with rasterio.open(output_img_name, 'w', **profile) as dst:
                 dst.write(img_out)
