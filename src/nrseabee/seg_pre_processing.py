@@ -32,12 +32,12 @@ def pre_process(idict, cfg):
     if "annotations" in dataset.keys():
         odict = pre_process_annotation(idict, cfg)
     else:
-        odict = pro_process_no_annotation(idict, cfg)
+        odict = pre_process_no_annotation(idict, cfg)
 
     return odict
 
 
-def pro_process_no_annotation(idict, cfg):
+def pre_process_no_annotation(idict, cfg):
     dataset = idict.dataset
     output_dataset = Path(cfg.DPATH_WORK) / "dataset"
 
@@ -49,6 +49,7 @@ def pro_process_no_annotation(idict, cfg):
 
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
+            n_bands = src.count
             img = src.read()
 
         img_fn = img_i + ".tif"
@@ -61,6 +62,7 @@ def pro_process_no_annotation(idict, cfg):
 
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
+    odict["dataset"]["n_bands"] = n_bands
 
     return odict
 
@@ -226,6 +228,7 @@ def pre_process_annotation(idict, cfg):
                            "annotation_path": anno_path}
 
     odict["dataset"]["images"] = CN(init_dict=images)
+    odict["dataset"]["n_bands"] = n_bands
 
     return odict
 

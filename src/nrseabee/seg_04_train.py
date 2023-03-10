@@ -201,7 +201,8 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 
 
 # %% MAIN
-def train_model(dpath_output, datasetinfo, cfg):
+def train_model(dpath_output, idict, cfg):
+    datasetinfo = idict.dataset
     random_seed(cfg.TRAIN.SEEDS)
     device = torch.device(cfg.TRAIN.DEVICE)
     bins_hist = np.arange(len(cfg.DATASET.CLASSES)+1)
@@ -224,9 +225,9 @@ def train_model(dpath_output, datasetinfo, cfg):
 
     # %% LOAD MODEL
     model = load_model(
-                       in_channels=len(cfg.TRAIN.BANDS),
-                       n_classes=len(cfg.DATASET.CLASSES),
-                       model_name=cfg.MODEL.NAME,
+                       in_channels=idict.dataset.n_bands,
+                       n_classes=len(idict.dataset.classes),
+                       model_name=idict.model.network,
                        backbone=cfg.MODEL.BACKBONE,
                        pretrained_local=cfg.MODEL.PRETRAINED)
     model.to(device)
@@ -242,7 +243,6 @@ def train_model(dpath_output, datasetinfo, cfg):
         train_img_ids,
         n_samples=cfg.TRAIN.N_SAMPLES,
         pre_norm=cfg.TRAIN.PRE_NORM,
-        bands=cfg.TRAIN.BANDS,
         ignore_index=datasetinfo.get("ignore_index"),
         aug=aug_train,
         cache=cfg.TRAIN.CACHE
@@ -252,7 +252,6 @@ def train_model(dpath_output, datasetinfo, cfg):
         val_img_ids,
         n_samples=cfg.VAL.N_SAMPLES,
         pre_norm=cfg.VAL.PRE_NORM,
-        bands=cfg.VAL.BANDS,
         ignore_index=datasetinfo.get("ignore_index"),
         aug=aug_val,
         cache=cfg.VAL.CACHE
@@ -388,8 +387,9 @@ def cli(input, output, config):
     idict.setdefault("model", CN()).id = model_id
     dpath_work = Path(cfg.DPATH_WORK) / "models" / model_id
     dpath_work.mkdir(exist_ok=True, parents=True)
-
-    dpath_best = train_model(dpath_work, idict.dataset, cfg)
+    network = idict.get("model", CN()).get("network", cfg.MODEL.NAME)
+    idict.setdefault("model", CN()).network = network
+    dpath_best = train_model(dpath_work, idict, cfg)
 
     export_model(dpath_best, model_id, cfg)
 
