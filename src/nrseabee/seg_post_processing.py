@@ -8,6 +8,7 @@ import numpy as np
 from matplotlib.colors import to_hex, to_rgb
 import os
 
+
 def georeference_output(dpath_result, idict, cfg):
 
     # colors = idict.dataset.colors
@@ -19,7 +20,8 @@ def georeference_output(dpath_result, idict, cfg):
     #     # col_mat[i, :] = np.array(to_rgb(col))
     #     col_mat[code] = (int(r*255), int(g*255), int(b*255), 255)
     # col_mat[0] = (255, 255, 255, 255)
-
+    output_path = Path(cfg.DPATH_RESULTS)
+    Path.mkdir(output_path, parents=True, exist_ok=True)
     for imid, iminfo in idict.dataset.images.items():
         pred_img_fn = iminfo.prediction_path
         
@@ -31,16 +33,15 @@ def georeference_output(dpath_result, idict, cfg):
         
         with rasterio.open(pred_img_fn, "r") as src:
             pred_img = src.read()
-
-        pred_img[0][img==nodata] = idict.dataset.ignore_index
+        pred_img[0][img == nodata] = idict.dataset.ignore_index
         pred_img_code = np.zeros_like(pred_img).astype(np.uint16)
         for i, code in enumerate(codes):
-            pred_img_code[pred_img==i] = code
-        pred_img_code[pred_img==255] = 0
+            pred_img_code[pred_img == i] = code
+        pred_img_code[pred_img == 255] = 0
    
         profile.update(count=1, dtype=np.uint16, nodata=idict.dataset.ignore_index)
-        out_img_name = "pred_img_" + imid + ".tif"
-        output_fn = Path(os.path.dirname(pred_img_fn)) / out_img_name
+        out_img_name = "predictions_" + imid + ".tif"
+        output_fn = Path(output_path) / out_img_name
         print(output_fn)
 
         with rasterio.open(output_fn, "w", **profile) as dst:

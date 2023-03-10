@@ -11,7 +11,61 @@ from yacs.config import CfgNode as CN
 from nrseabee.seg_defaults import get_cfg_defaults
 
 
+def initalize_odict(idict, output_dataset):
+    dataset = idict.dataset
+    odict = CN(init_dict={"mode": idict.mode,
+                          "task": idict.task,
+                          "dataset": {"root": str(output_dataset),
+                                      "ignore_index": dataset.ignore_index,
+                                      }
+                          })
+    if "model" in idict:
+        odict.model = CN()
+        odict.model = idict.model
+
+    return odict
+
+
 def pre_process(idict, cfg):
+    dataset = idict.dataset
+
+    if "annotations" in dataset.keys():
+        odict = pre_process_annotation(idict, cfg)
+    else:
+        odict = pro_process_no_annotation(idict, cfg)
+
+    return odict
+
+
+def pro_process_no_annotation(idict, cfg):
+    dataset = idict.dataset
+    output_dataset = Path(cfg.DPATH_WORK) / "dataset"
+
+    main_path = dataset.root
+    images = dataset.images
+    out_images = {}
+    for i, img_i in enumerate(images.keys()):
+        img_path = Path(main_path) / images[img_i].image_path
+
+        with rasterio.open(img_path, "r") as src:
+            profile = src.profile
+            img = src.read()
+
+        img_fn = img_i + ".tif"
+        out_img_fn = output_dataset / "images" / img_fn
+        nodata = idict.get("dataset").get("nodata", profile["nodata"])
+        profile.update({'nodata': nodata})
+        with rasterio.open(out_img_fn, "w", **profile) as dst:
+            dst.write(img)
+        out_images[img_i] = {"image_path": str(out_img_fn)}
+
+    odict = initalize_odict(idict, output_dataset)
+    odict["dataset"]["images"] = CN(init_dict=out_images)
+
+    return odict
+
+
+def pre_process_annotation(idict, cfg):
     dataset = idict.dataset
     output_dataset = Path(cfg.DPATH_WORK) / "dataset"
 
@@ -134,8 +188,9 @@ def pre_process(idict, cfg):
                     img_sub[img_n > 0] = img_n[img_n > 0]
                     img_out[:, start_row:img_n.shape[1],
                             start_col:(start_col+img_n.shape[2])] = img_sub
-
+            nodata = idict.get("dataset").get("nodata", profile["nodata"])
             profile.update(compress="lzw", count=img_out.shape[0],
+                           nodata=nodata,
                            dtype=img_out.dtype, driver="GTiff")
             with rasterio.open(output_img_name, 'w', **profile) as dst:
                 dst.write(img_out)
@@ -154,17 +209,11 @@ def pre_process(idict, cfg):
 
     test_ids_str = ["area_" + str(id) for id in dataset.test_ids]
     val_ids_str = ["area_" + str(id) for id in dataset.val_ids]
-    odict = CN(init_dict={"mode": idict.mode,
-                          "task": idict.task,
-                          "dataset": {"root": str(output_dataset),
-                                      "ignore_index": dataset.ignore_index,
-                                      "test_ids": test_ids_str,
-                                      "val_ids": val_ids_str,
-                                      "codes": codes.tolist(),
-                                      "classes": classes}})
-    if "model" in idict:
-        odict.model = CN()
-        odict.model = idict.model
+    odict = initalize_odict(idict, output_dataset)
+    odict.dataset.test_ids = test_ids_str
+    odict.dataset.val_ids = val_ids_str
+    odict.dataset.codes = codes.tolist()
+    odict.dataset.classes = classes
 
     images = {}
     for id_subarea in subareas_indices:

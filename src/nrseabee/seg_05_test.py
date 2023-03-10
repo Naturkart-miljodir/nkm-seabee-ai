@@ -133,7 +133,7 @@ def test_model(fpath_model, dpath_result, datasetinfo, cfg):
     bins_colorbar = bins_class-0.5
 
     # %% MODEL
-    state_dict, _, model_cfg = util_io.load_model(fpath_model)
+    state_dict, meta, model_cfg = util_io.load_model(fpath_model)
     model = load_model(
         in_channels=len(model_cfg.TRAIN.BANDS),
         n_classes=len(model_cfg.DATASET.CLASSES),
@@ -150,6 +150,8 @@ def test_model(fpath_model, dpath_result, datasetinfo, cfg):
 
     odataset = CN()
     odataset.images = CN()
+    odataset.classes = meta["classes"]
+    odataset.codes = meta["codes"]
     n_t_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
     n_tp_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
     n_union_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
@@ -264,6 +266,8 @@ def cli(input, output, config, model_id):
 
     odataset = test_model(dpath_model, dpath_result, idict.dataset, cfg)
     idict.dataset.images = odataset.images
+    idict.dataset.classes = odataset.classes
+    idict.dataset.codes = odataset.codes
 
     if output is not None:
         with open(output, "w") as fid:
