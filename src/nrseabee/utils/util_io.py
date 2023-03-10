@@ -31,6 +31,21 @@ def save_model(
     meta: Union[CN, dict],
     cfg: CN
 ):
+    """Save model in a zip archive
+
+    Save model parameters along with a meta dict and config
+
+    Parameters
+    ----------
+    path : Union[str, Path]
+        Path to save file
+    state_dict : dict
+        state_dict from torch
+    meta : Union[CN, dict]
+        meta dict with arbitrary meta information
+    cfg : CN
+        Config used while training the model
+    """
     if isinstance(meta, dict):
         meta = CN(meta, new_allowed=True)
 
@@ -47,7 +62,21 @@ def save_model(
 
 def load_model(
     path: Union[str, Path],
-) -> (dict, CN):
+) -> (dict, dict, CN):
+    """Load model from zip archive
+
+    See `save_model` for more details about return values
+
+    Parameters
+    ----------
+    path : Union[str, Path]
+        Path to file
+
+    Returns
+    -------
+        Tuple with state_dict (from torch), meta dict and config
+
+    """
     with zipfile.ZipFile(path) as zf:
         buffer = io.BytesIO(zf.read("state_dict.pth"))
         state_dict = torch.load(buffer)
@@ -60,13 +89,41 @@ def load_model(
         return state_dict, meta, cfg
 
 
-def export_model(model_path, model_id, cfg):
+def export_model(
+    model_path: Union[str, Path],
+    model_id: str,
+    cfg: CN
+):
+    """Export model to model database
+
+    Parameters
+    ----------
+    model_path : Union[str, Path]
+        Path to the model zip file (from `save_model`)
+    model_id : str
+        Id of the model
+    cfg : CN
+        Config
+    """
     dpath_export = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
     dpath_export.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(model_path, dpath_export)
 
 
-def import_model(model_id, cfg):
+def import_model(model_id: str, cfg: CN) -> Path:
+    """Import model from model database
+
+    Parameters
+    ----------
+    model_id : str
+        Unique Id of model to import
+    cfg : CN
+        Config Node
+
+    Returns
+    -------
+        Path to imported model
+    """
     fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
     assert fpath_model.exists(), "Model '{model_id}' does not exist"
     return fpath_model

@@ -34,20 +34,24 @@ tox
 
 ### Train
 
-Create input definition file (input.yaml) and run:
+Create input definition file (input.yaml) and an optional config file (config.yaml) to override some of the configs in `seg_defaults.py`. Then run:
 
 ```
-nrseabee_seg_EDA -o eda.yaml input.yaml
-nrseabee_seg_train -o train.yaml eda.yaml
-nrseabee_seg_test -o test.yaml train.yaml
+nrseabee_seg_preproc -c config.yaml -o preproc.yaml input.yaml
+nrseabee_seg_EDA -c config.yaml -o eda.yaml preproc.yaml
+nrseabee_seg_train -c config.yaml -o train.yaml eda.yaml
+nrseabee_seg_test -c config.yaml -o test.yaml train.yaml
+nrseabee_seg_postproc -c config.yaml -o output.yaml test.yaml
 ```
 
 ### Production
 
-Create input definition file (input.yaml) and run:
+Create input definition file (input.yaml) and an optional config file (config.yaml) to override some of the configs in `seg_defaults.py`. Then run:
 
 ```
-nrseabee_seg_test -o test.yaml input.yaml
+nrseabee_seg_preproc -c config.yaml -o preproc.yaml input.yaml
+nrseabee_seg_test -c config.yaml -o test.yaml preproc.yaml
+nrseabee_seg_postproc -c config.yaml -o output.yaml test.yaml
 ```
 
 ## Docker
