@@ -17,7 +17,7 @@ from nrseabee.utils import util_io
 
 
 # %% FUNC
-def iter_dataset(datasetinfo: CN, bands: list):
+def iter_dataset(datasetinfo: CN):
     root = datasetinfo.get("root")
     #  for imid in datasetinfo.test_ids:
     for imid, iminfo in datasetinfo.images.items():
@@ -29,7 +29,7 @@ def iter_dataset(datasetinfo: CN, bands: list):
             fpath_img = Path(root) / iminfo.image_path
             if fpath_gt is not None:
                 fpath_gt = Path(root) / iminfo.annotation_path
-        img = read_tiff(fpath_img, bands)
+        img = read_tiff(fpath_img)
         gt = None if fpath_gt is None else read_tiff(fpath_gt)
         yield imid, img, gt
 
@@ -65,9 +65,11 @@ def predict_one_img_merge_mode(model, img, opt, n_classes, device):
     no scale version, to use scale: check older version
     opt: cfg.TEST
     '''
-    pred_class = np.zeros(img.shape[:2] + (n_classes, )) #(h,w, n_classes)
+    pred_class = np.zeros(img.shape[:2] + (n_classes, ))  # (h,w, n_classes)
     h, w = opt.SIZE
-    xys_all = _compute_sliding_windows(img.shape[:2], stride=opt.STRIDE, wsize=(h,w))#[(x,y), (x,y),...]
+    xys_all = _compute_sliding_windows(img.shape[:2],
+                                       stride=opt.STRIDE,
+                                       wsize=(h, w))  # [(x,y), (x,y),...]
 
     with torch.no_grad():
         for xys in _grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
@@ -120,24 +122,24 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 
 
 # %% MAIN
-def test_model(fpath_model, dpath_result, datasetinfo, cfg):
+def test_model(fpath_model, dpath_result, idict, cfg):
     print(f"Predictions to be saved in {str(dpath_result)}")
+    datasetinfo = idict.dataset
 
-    if len(cfg.TRAIN.BANDS) > 3:
+    if idict.dataset.n_bands > 3:
         cfg.TRAIN.PRE_NORM = False
     else:
-        MEAN, STD =(0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+        MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
     device = torch.device(cfg.TEST.DEVICE)
-    bins_class = np.arange(0, len(cfg.DATASET.CLASSES)+1)# len: n_classes+1
-    bins_colorbar = bins_class-0.5
+    bins_class = np.arange(0, len(idict.dataset.classes)+1)  # len: n_classes+1
 
     # %% MODEL
     state_dict, meta, model_cfg = util_io.load_model(fpath_model)
     model = load_model(
-        in_channels=len(model_cfg.TRAIN.BANDS),
-        n_classes=len(model_cfg.DATASET.CLASSES),
-        model_name=model_cfg.MODEL.NAME,
+        in_channels=idict.dataset.n_bands,
+        n_classes=len(idict.dataset.classes),
+        model_name=idict.model.network,
         backbone=model_cfg.MODEL.BACKBONE,
         pretrained_local=model_cfg.MODEL.PRETRAINED
     )
@@ -152,18 +154,17 @@ def test_model(fpath_model, dpath_result, datasetinfo, cfg):
     odataset.images = CN()
     odataset.classes = meta["classes"]
     odataset.codes = meta["codes"]
-    n_t_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
-    n_tp_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
-    n_union_i_accum = np.zeros((len(cfg.DATASET.CLASSES),))
+    n_t_i_accum = np.zeros((len(idict.dataset.classes),))
+    n_tp_i_accum = np.zeros((len(idict.dataset.classes),))
+    n_union_i_accum = np.zeros((len(idict.dataset.classes),))
     # %% SAVE PRED
-    for imid, img, gt in iter_dataset(datasetinfo, cfg.TEST.BANDS):
+    for imid, img, gt in iter_dataset(datasetinfo):
         img = (np.float32(img) / 255.)
         if cfg.TRAIN.PRE_NORM:
-            img = (img- MEAN) / STD
+            img = (img - MEAN) / STD
 
         pred = predict_one_img_merge_mode(
-            model, img, cfg.TEST, len(
-                cfg.DATASET.CLASSES), device)
+            model, img, cfg.TEST, len(idict.dataset.classes), device)
 
         #  if cfg.TEST.SHOW:
         #      show_GtAndPred(
@@ -209,7 +210,7 @@ def test_model(fpath_model, dpath_result, datasetinfo, cfg):
         dict_IUs = {
             key: value for key,
             value in zip(
-                cfg.DATASET.CLASSES,
+                idict.dataset.classes,
                 ious * 100)}
 
         accs = np.divide(
@@ -220,7 +221,7 @@ def test_model(fpath_model, dpath_result, datasetinfo, cfg):
         dict_ACCs = {
             key: value for key,
             value in zip(
-                cfg.DATASET.CLASSES,
+                idict.dataset.classes,
                 accs * 100)}
         # print
         print("***************")
@@ -263,8 +264,10 @@ def cli(input, output, config, model_id):
     dpath_model = util_io.import_model(model_id, cfg)
     dpath_result = Path(cfg.DPATH_WORK) / "results" / model_id / ts
     dpath_result.mkdir(parents=True, exist_ok=False)
+    network = idict.get("model", CN()).get("network", cfg.MODEL.NAME)
+    idict.setdefault("model", CN()).network = network
 
-    odataset = test_model(dpath_model, dpath_result, idict.dataset, cfg)
+    odataset = test_model(dpath_model, dpath_result, idict, cfg)
     idict.dataset.images = odataset.images
     idict.dataset.classes = odataset.classes
     idict.dataset.codes = odataset.codes
