@@ -132,13 +132,12 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
     device = torch.device(cfg.TEST.DEVICE)
-    bins_class = np.arange(0, len(idict.dataset.classes)+1)  # len: n_classes+1
-
+    
     # %% MODEL
     state_dict, meta, model_cfg = util_io.load_model(fpath_model)
     model = load_model(
         in_channels=idict.dataset.n_bands,
-        n_classes=len(idict.dataset.classes),
+        n_classes=len(meta["classes"]),
         model_name=idict.model.network,
         backbone=model_cfg.MODEL.BACKBONE,
         pretrained_local=model_cfg.MODEL.PRETRAINED
@@ -154,9 +153,10 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     odataset.images = CN()
     odataset.classes = meta["classes"]
     odataset.codes = meta["codes"]
-    n_t_i_accum = np.zeros((len(idict.dataset.classes),))
-    n_tp_i_accum = np.zeros((len(idict.dataset.classes),))
-    n_union_i_accum = np.zeros((len(idict.dataset.classes),))
+    bins_class = np.arange(0, len(meta["classes"])+1)  # len: n_classes+1
+    n_t_i_accum = np.zeros((len(meta["classes"]),))
+    n_tp_i_accum = np.zeros((len(meta["classes"]),))
+    n_union_i_accum = np.zeros((len(meta["classes"]),))
     # %% SAVE PRED
     for imid, img, gt in iter_dataset(datasetinfo):
         img = (np.float32(img) / 255.)
@@ -164,7 +164,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
             img = (img - MEAN) / STD
 
         pred = predict_one_img_merge_mode(
-            model, img, cfg.TEST, len(idict.dataset.classes), device)
+            model, img, cfg.TEST, len(meta["classes"]), device)
 
         #  if cfg.TEST.SHOW:
         #      show_GtAndPred(
@@ -210,7 +210,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         dict_IUs = {
             key: value for key,
             value in zip(
-                idict.dataset.classes,
+                meta["classes"],
                 ious * 100)}
 
         accs = np.divide(
@@ -221,7 +221,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         dict_ACCs = {
             key: value for key,
             value in zip(
-                idict.dataset.classes,
+                meta["classes"],
                 accs * 100)}
         # print
         print("***************")
