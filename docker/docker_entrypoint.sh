@@ -102,15 +102,22 @@ iconfig=$2
 
 mkdir /data/work/output
 
-task=$(awk '/task:/ {print $2}' $iconfig)
+cat ${iconfig}
+task=$(yq .task ${iconfig})
 echo "task: $task"
-if echo "${TASKS}" | grep -Fvwq "${task}"; then
+if [ "$task" = "null" ]; then
+    echo "'task' is required"
+    exit 1;
+elif echo "${TASKS}" | grep -Fvwq "${task}"; then
     echo "'task' must be one of: ${TASKS}"
     exit 1;
 fi
 
-mode=$(awk '/mode:/ {print $2}' $iconfig)
-if echo "${MODES}" | grep -Fvwq "${mode}"; then
+mode=$(yq .mode ${iconfig})
+if [ "$mode" = "null" ]; then
+    echo "'mode' is required"
+    exit 1;
+elif echo "${MODES}" | grep -Fvwq "${mode}"; then
     echo "'mode' must be one of: ${MODES}"
     exit 1;
 fi

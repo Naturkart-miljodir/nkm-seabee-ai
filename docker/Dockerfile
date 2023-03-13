@@ -2,6 +2,7 @@ FROM nvidia/cuda:11.4.3-base-ubuntu20.04 AS pycuda
 ARG PYTHONVERSION=3.8.12
 ARG uid=1018
 ARG gid=202030
+ARG yq_url=https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64.tar.gz
 
 RUN groupadd -r -g ${gid} seabee && useradd -m --no-log-init -r -u ${uid} -g seabee seabee
 
@@ -54,10 +55,14 @@ RUN curl https://dl.min.io/client/mc/release/linux-amd64/mc \
         -o /opt/minio/bin/mc && \
     chmod +x /opt/minio/bin/mc && \
     chmod -R 755 /opt/minio
-FROM pycuda AS seabee-detection
 
+RUN wget $yq_url -O - | tar xz && \
+    mkdir -p /opt/yq/bin && mv yq_linux_amd64 /opt/yq/bin/yq
+
+FROM pycuda AS seabee-detection
 COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
 COPY --from=builder /opt/minio /opt/minio
+COPY --from=builder /opt/yq /opt/yq
 
 USER seabee:seabee
 WORKDIR /home/seabee
@@ -65,6 +70,6 @@ WORKDIR /home/seabee
 COPY config /home/seabee/config/
 COPY docker/docker_entrypoint.sh /home/seabee/bin/
 
-ENV PATH ${VIRTUAL_ENV}/bin:/opt/minio/bin:${PATH}
+ENV PATH ${VIRTUAL_ENV}/bin:/opt/yq/bin:/opt/minio/bin:${PATH}
 
 ENTRYPOINT ["/home/seabee/bin/docker_entrypoint.sh"]
