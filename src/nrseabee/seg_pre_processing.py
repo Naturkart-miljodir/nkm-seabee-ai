@@ -32,12 +32,12 @@ def pre_process(idict, cfg):
     if "annotations" in dataset.keys():
         odict = pre_process_annotation(idict, cfg)
     else:
-        odict = pro_process_no_annotation(idict, cfg)
+        odict = pre_process_no_annotation(idict, cfg)
 
     return odict
 
 
-def pro_process_no_annotation(idict, cfg):
+def pre_process_no_annotation(idict, cfg):
     dataset = idict.dataset
     output_dataset = Path(cfg.DPATH_WORK) / "dataset"
 
@@ -49,6 +49,7 @@ def pro_process_no_annotation(idict, cfg):
 
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
+            n_bands = src.count
             img = src.read()
 
         img_fn = img_i + ".tif"
@@ -61,6 +62,7 @@ def pro_process_no_annotation(idict, cfg):
 
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
+    odict["dataset"]["n_bands"] = n_bands
 
     return odict
 
@@ -83,8 +85,8 @@ def pre_process_annotation(idict, cfg):
             crs = src.crs
             profile = src.profile
             n_bands = src.count
-            nodata_value = src.nodata
 
+        nodata_value = idict.get("dataset").get("nodata", profile["nodata"])
         up = max(up, transform[5])
         left = min(left, transform[2])
         down = min(down, transform[5] + transform[4]*h)
@@ -190,7 +192,7 @@ def pre_process_annotation(idict, cfg):
                             start_col:(start_col+img_n.shape[2])] = img_sub
             nodata = idict.get("dataset").get("nodata", profile["nodata"])
             profile.update(compress="lzw", count=img_out.shape[0],
-                           nodata=nodata,
+                           nodata=nodata_value,
                            dtype=img_out.dtype, driver="GTiff")
             with rasterio.open(output_img_name, 'w', **profile) as dst:
                 dst.write(img_out)
@@ -226,6 +228,7 @@ def pre_process_annotation(idict, cfg):
                            "annotation_path": anno_path}
 
     odict["dataset"]["images"] = CN(init_dict=images)
+    odict["dataset"]["n_bands"] = n_bands
 
     return odict
 
