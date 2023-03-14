@@ -58,12 +58,6 @@ nrseabee_seg_postproc -c config.yaml -o output.yaml test.yaml
 
 Use docker/docker_build.sh to build the software as a docker image.
 
-## TODO
-- complete doc in config\_defaults.py
-- fix score errors when there are empty classes.
-- expand backbones
-
-
 ## Kubernetes
 
 Install:
