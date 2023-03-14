@@ -60,7 +60,6 @@ class UpBlock(nn.Module):
         return x
 
 # %% RESNETUNET
-# TODO: INPUT not 2^n
 class ResUNET(nn.Module):
     def __init__(self, in_channels: int=3, n_classes: int=10, n_features: int=64, inplanes_data=3, pretrained_local: bool=True, backbone: str="resnet50") -> None:
         super().__init__()
@@ -75,7 +74,7 @@ class ResUNET(nn.Module):
             planes = (64, 256, 512, 1024, 2048)
             # self.up4 = UpBlock(planes[4], planes[3], planes[2])#1/16, 2048 -> 512
             # self.up4 = UpBlock(planes[4], planes[3], planes[2], dilation=6)#1/16, 2048 -> 512
-            self.up3 = UpBlock(planes[3], planes[2], planes[1])# 1024->256
+            self.up3 = UpBlock(planes[3], planes[2], planes[2])# 1024->256
             self.up2 = UpBlock(planes[2], planes[1], planes[1])#1/4, 512->256
             self.up1 = UpBlock(planes[1], planes[0], planes[0])#1/2, 256->64
             # self.up0 = UpBlock(planes[0], n_features, n_features)#1, 64+64->64
