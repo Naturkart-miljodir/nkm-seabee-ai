@@ -60,7 +60,6 @@ class UpBlock(nn.Module):
         return x
 
 # %% RESNETUNET
-# TODO: INPUT not 2^n
 class ResUNET(nn.Module):
     def __init__(self, in_channels: int=3, n_classes: int=10, n_features: int=64, inplanes_data=3, pretrained_local: bool=True, backbone: str="resnet50") -> None:
         super().__init__()

@@ -139,7 +139,9 @@ class DDCM_R50_Seabee(nn.Module):
             resnet_pretrained = backbone_resnet.resnet50(pretrained=True)#replace_stride..., DO NOT change num_classes if pretrained
             wP = copy.deepcopy(resnet_pretrained.conv1.state_dict())["weight"]
             for w in self.layer0[0].parameters():
-                w.data.copy_(torch.cat((wP, wP[:,2,:,:].unsqueeze(1)), 1))
+                for i in range(0, in_channels - wP.shape[1]):
+                    wP = torch.cat((wP, wP[:,2,:,:].unsqueeze(1)), 1)
+                w.data.copy_(wP)
 
             self.layer0[1].load_state_dict(resnet_pretrained.bn1.state_dict())
             self.layer1.load_state_dict(resnet_pretrained.layer1.state_dict())
