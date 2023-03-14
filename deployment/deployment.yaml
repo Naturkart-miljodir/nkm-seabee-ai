@@ -8,6 +8,13 @@ spec:
       containers:
       - name: nrseabee
         image: jarlehr/nrseabee:latest
+        env:
+          - name: MINIO_URL
+            value: "https://storage.seabee.sigma2.no"
+          - name: MINIO_BUCKET_MODELS
+            value: "models"
+          - name: MINIO_BUCKET_PRETRAINED
+            value: "pretrained"
         args:
             - /data/work/output.yml
             - /home/seabee/config/input_oslofjord_kube.yml

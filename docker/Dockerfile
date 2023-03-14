@@ -71,5 +71,8 @@ COPY config /home/seabee/config/
 COPY docker/docker_entrypoint.sh /home/seabee/bin/
 
 ENV PATH ${VIRTUAL_ENV}/bin:/opt/yq/bin:/opt/minio/bin:${PATH}
+ENV MINIO_URL https://storage.seabee.sigma2.no
+ENV MINIO_BUCKET_MODELS models
+ENV MINIO_BUCKET_PRETRAINED pretrained
 
 ENTRYPOINT ["/home/seabee/bin/docker_entrypoint.sh"]
