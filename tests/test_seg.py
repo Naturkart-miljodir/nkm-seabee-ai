@@ -1,8 +1,6 @@
 
-from pathlib import Path
 from traceback import print_exception
 from click.testing import CliRunner
-from yacs.config import CfgNode as CN
 
 import pytest
 
@@ -12,11 +10,6 @@ from nrseabee import (
     seg_04_train,
     seg_05_test,
     seg_post_processing
-)
-
-TEST_DATADIR = Path(
-    "/nr/samba/jodata9/pro/seabee/data/"
-    "2020_niva_frisk_oslofjord/raster/resampled_5cm/training_data"
 )
 
 
