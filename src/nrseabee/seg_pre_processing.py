@@ -16,7 +16,6 @@ def initalize_odict(idict, output_dataset):
     odict = CN(init_dict={"mode": idict.mode,
                           "task": idict.task,
                           "dataset": {"root": str(output_dataset),
-                                      "ignore_index": dataset.ignore_index,
                                       }
                           })
     if "model" in idict:
@@ -125,7 +124,7 @@ def pre_process_annotation(idict, cfg):
         geom_anno = [(shapes[1].geometry, int(shapes[1][dataset.code_attr]))
                      for shapes in annotations.iterrows()]
         mask = features.rasterize(geom_anno, out_shape=(h, w),
-                                  fill=dataset.ignore_index,
+                                  fill=cfg.DATASET.IGNORE_INDEX,
                                   transform=transform,
                                   all_touched=False, dtype=None).copy()
         code_polys = np.array([int(shapes[1][dataset.code_attr])
@@ -145,7 +144,7 @@ def pre_process_annotation(idict, cfg):
         output_subareas_name = output_dataset / "subareas.tif"
         profile.update({'height': h, 'width': w, 'count': 1,
                         'transform': transform, 'dtype': np.uint8,
-                        'nodata': dataset.ignore_index})
+                        'nodata': cfg.DATASET.IGNORE_INDEX})
         with rasterio.open(output_subareas_name, 'w', **profile) as dst:
             dst.write(np.expand_dims(area_mask, 0))
 
@@ -200,7 +199,7 @@ def pre_process_annotation(idict, cfg):
             profile.update(compress="lzw", count=1, nodata=0,
                            dtype=anno_mask.dtype, driver="GTiff")
             anno_mask_id = anno_mask[min_y:max_y, min_x:max_x]
-            anno_mask_id[img_out[0] == nodata_value] = dataset.ignore_index
+            anno_mask_id[img_out[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             output_anno_path = output_dataset / "annotations" / dataset.class_attr
             Path.mkdir(output_anno_path, parents=True, exist_ok=True)
 

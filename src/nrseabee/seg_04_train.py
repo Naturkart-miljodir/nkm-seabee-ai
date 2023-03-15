@@ -243,7 +243,7 @@ def train_model(dpath_output, idict, cfg):
         train_img_ids,
         n_samples=cfg.TRAIN.N_SAMPLES,
         pre_norm=cfg.TRAIN.PRE_NORM,
-        ignore_index=datasetinfo.get("ignore_index"),
+        ignore_index=cfg.DATASET.IGNORE_INDEX,
         aug=aug_train,
         cache=cfg.TRAIN.CACHE
     )
@@ -252,7 +252,7 @@ def train_model(dpath_output, idict, cfg):
         val_img_ids,
         n_samples=cfg.VAL.N_SAMPLES,
         pre_norm=cfg.VAL.PRE_NORM,
-        ignore_index=datasetinfo.get("ignore_index"),
+        ignore_index=cfg.DATASET.IGNORE_INDEX,
         aug=aug_val,
         cache=cfg.VAL.CACHE
     )
@@ -270,7 +270,7 @@ def train_model(dpath_output, idict, cfg):
 
     # %% OPTIMZER
     # criterion = ACW_loss(ignore_index=datasetinfo.ignore_index).to(device)
-    criterion = ComboLoss(ignore_index=datasetinfo.ignore_index).to(device)
+    criterion = ComboLoss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)
