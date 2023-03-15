@@ -90,12 +90,12 @@ def eda(dataset, cfg):
     bnamesTest = [
         Path(dataset.images[k]["annotation_path"]).stem
         for k in dataset.images.keys()
-        if k in dataset.test_ids
+        if k in dataset.test_areas
     ]
     bnamesTrain = [
         Path(dataset.images[k]["annotation_path"]).stem
         for k in dataset.images.keys()
-        if k not in dataset.test_ids + dataset.val_ids
+        if k not in dataset.test_areas + dataset.val_areas
     ]
 
     dfTest = dfEDA.loc[bnamesTest, dataset.classes]

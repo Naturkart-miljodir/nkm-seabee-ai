@@ -233,14 +233,14 @@ def train_model(dpath_output, idict, cfg):
     model.to(device)
 
     # %% DATALOADER
-    all_img_ids = set(datasetinfo.images.keys())
-    test_img_ids = set(datasetinfo.test_ids)
-    val_img_ids = set(datasetinfo.val_ids)
-    train_img_ids = all_img_ids - test_img_ids - val_img_ids
+    all_img_areas = set(datasetinfo.images.keys())
+    test_img_areas = set(datasetinfo.test_areas)
+    val_img_areas = set(datasetinfo.val_areas)
+    train_img_areas = all_img_areas - test_img_areas - val_img_areas
 
     train_set = TrainSegmDataset(
         datasetinfo,
-        train_img_ids,
+        train_img_areas,
         n_samples=cfg.TRAIN.N_SAMPLES,
         pre_norm=cfg.TRAIN.PRE_NORM,
         ignore_index=cfg.DATASET.IGNORE_INDEX,
@@ -249,7 +249,7 @@ def train_model(dpath_output, idict, cfg):
     )
     val_set = TrainSegmDataset(
         datasetinfo,
-        val_img_ids,
+        val_img_areas,
         n_samples=cfg.VAL.N_SAMPLES,
         pre_norm=cfg.VAL.PRE_NORM,
         ignore_index=cfg.DATASET.IGNORE_INDEX,
