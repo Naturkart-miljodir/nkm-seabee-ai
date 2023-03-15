@@ -63,9 +63,8 @@ def test_seg_chain(runner, datadir, inputdef, cfg):
             step.cli,
             [str(idef), "-o", str(odef), "-c", str(cfg)]
         )
-        print(result.output)
         if result.exit_code:
-            print(result.exc_info)
+            print_exception(*result.exc_info)
         assert result.exit_code == 0
         idef = odef
         assert idef.exists(), "No output found"
