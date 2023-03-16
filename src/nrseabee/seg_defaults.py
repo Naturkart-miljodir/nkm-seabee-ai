@@ -20,7 +20,7 @@ _C.DPATH_MODELS = "/models"
 # Directory for final results
 _C.DPATH_RESULTS = "/results"
 # Directory for pretrained models
-_C.DPATH_PRETRAINED = "/pretrained"
+_C.DPATH_PRETRAINED = "/nr/samba/jo/pro/SeaBee/pretrained_models/segmentation/"
 
 _C.NUM_WORKERS = 2
 
