@@ -16,7 +16,6 @@ def initalize_odict(idict, output_dataset):
     odict = CN(init_dict={"mode": idict.mode,
                           "task": idict.task,
                           "dataset": {"root": str(output_dataset),
-                                      "ignore_index": dataset.ignore_index,
                                       }
                           })
     if "model" in idict:
@@ -63,6 +62,7 @@ def pre_process_no_annotation(idict, cfg):
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
     odict["dataset"]["n_bands"] = n_bands
+    odict["dataset"]["nodata"] = nodata
 
     return odict
 
@@ -102,15 +102,15 @@ def pre_process_annotation(idict, cfg):
         subareas = subareas.to_crs(crs)
         subareas_indices = subareas["id"].unique()
 
-        # Check that test_ids and val_ids are in subareas
-        check = [item in subareas_indices for item in dataset.test_ids]
-        if len(dataset.test_ids) > 0 and not all(check):
-            print("Error: Test ids not in subareas.")
+        # Check that test_areas and val_areas are in subareas
+        check = [item in subareas_indices for item in dataset.test_areas]
+        if len(dataset.test_areas) > 0 and not all(check):
+            print("Error: Test areas not in subareas.")
             return
 
-        check = [item in subareas_indices for item in dataset.val_ids]
-        if len(dataset.val_ids) > 0 and not all(check):
-            print("Error: Val ids not in subareas.")
+        check = [item in subareas_indices for item in dataset.val_areas]
+        if len(dataset.val_areas) > 0 and not all(check):
+            print("Error: Val areas not in subareas.")
             return
 
         annotations = gpd.read_file(gpkg_file, layer="annotation")
@@ -125,7 +125,7 @@ def pre_process_annotation(idict, cfg):
         geom_anno = [(shapes[1].geometry, int(shapes[1][dataset.code_attr]))
                      for shapes in annotations.iterrows()]
         mask = features.rasterize(geom_anno, out_shape=(h, w),
-                                  fill=dataset.ignore_index,
+                                  fill=cfg.DATASET.IGNORE_INDEX,
                                   transform=transform,
                                   all_touched=False, dtype=None).copy()
         code_polys = np.array([int(shapes[1][dataset.code_attr])
@@ -145,7 +145,7 @@ def pre_process_annotation(idict, cfg):
         output_subareas_name = output_dataset / "subareas.tif"
         profile.update({'height': h, 'width': w, 'count': 1,
                         'transform': transform, 'dtype': np.uint8,
-                        'nodata': dataset.ignore_index})
+                        'nodata': cfg.DATASET.IGNORE_INDEX})
         with rasterio.open(output_subareas_name, 'w', **profile) as dst:
             dst.write(np.expand_dims(area_mask, 0))
 
@@ -200,7 +200,7 @@ def pre_process_annotation(idict, cfg):
             profile.update(compress="lzw", count=1, nodata=0,
                            dtype=anno_mask.dtype, driver="GTiff")
             anno_mask_id = anno_mask[min_y:max_y, min_x:max_x]
-            anno_mask_id[img_out[0] == nodata_value] = dataset.ignore_index
+            anno_mask_id[img_out[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             output_anno_path = output_dataset / "annotations" / dataset.class_attr
             Path.mkdir(output_anno_path, parents=True, exist_ok=True)
 
@@ -209,11 +209,11 @@ def pre_process_annotation(idict, cfg):
             with rasterio.open(output_anno_name, "w", **profile) as dst:
                 dst.write(np.expand_dims(anno_mask_id, 0))
 
-    test_ids_str = ["area_" + str(id) for id in dataset.test_ids]
-    val_ids_str = ["area_" + str(id) for id in dataset.val_ids]
+    test_areas_str = ["area_" + str(id) for id in dataset.test_areas]
+    val_areas_str = ["area_" + str(id) for id in dataset.val_areas]
     odict = initalize_odict(idict, output_dataset)
-    odict.dataset.test_ids = test_ids_str
-    odict.dataset.val_ids = val_ids_str
+    odict.dataset.test_areas = test_areas_str
+    odict.dataset.val_areas = val_areas_str
     odict.dataset.codes = codes.tolist()
     odict.dataset.classes = classes
 
@@ -229,6 +229,7 @@ def pre_process_annotation(idict, cfg):
 
     odict["dataset"]["images"] = CN(init_dict=images)
     odict["dataset"]["n_bands"] = n_bands
+    odict["dataset"]["nodata"] = nodata
 
     return odict
 

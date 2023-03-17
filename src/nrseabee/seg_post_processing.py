@@ -33,13 +33,13 @@ def georeference_output(dpath_result, idict, cfg):
         
         with rasterio.open(pred_img_fn, "r") as src:
             pred_img = src.read()
-        pred_img[0][img == nodata] = idict.dataset.ignore_index
+        pred_img[0][img == nodata] = cfg.DATASET.IGNORE_INDEX
         pred_img_code = np.zeros_like(pred_img).astype(np.uint16)
         for i, code in enumerate(codes):
             pred_img_code[pred_img == i] = code
         pred_img_code[pred_img == 255] = 0
    
-        profile.update(count=1, dtype=np.uint16, nodata=idict.dataset.ignore_index)
+        profile.update(count=1, dtype=np.uint16, nodata=0)
         out_img_name = "predictions_" + imid + ".tif"
         output_fn = Path(output_path) / out_img_name
         print(output_fn)

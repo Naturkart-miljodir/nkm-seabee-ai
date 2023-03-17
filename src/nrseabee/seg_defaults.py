@@ -31,7 +31,7 @@ _C.DATASET.CLASSES = ["Other", "No data", "Brown algae", "Green algae", "Red alg
 _C.DATASET.COLORS = ["lightcyan", "black", "tan", "lawngreen", "red", "none", "lightgrey", "gold", "magenta", "none", "mediumseagreen", "orange"] # check out matplotlib for alternative colors
 _C.DATASET.KEYS = [_ for _ in range(len(_C.DATASET.CLASSES))]
 assert len(_C.DATASET.CLASSES) == len(_C.DATASET.COLORS), "Length of labels, keys and colors are not the same"
-_C.DATASET.IGNORE_INDEX = None
+_C.DATASET.IGNORE_INDEX = 255
 _C.DATASET.NAME = None
 
 # %% MODEL
@@ -86,9 +86,9 @@ _C.TEST.DEVICE = "cuda:1"
 _C.TEST.PRE_NORM = True
 _C.TEST.BANDS = [1, 2, 3, 4, 5]
 _C.TEST.SIZE = [448, 448]
-_C.TEST.STRIDE = 100
+_C.TEST.STRIDE = 348
 _C.TEST.N_SAMPLES = 1000
-_C.TEST.BATCH_SIZE_PER_GPU = 6
+_C.TEST.BATCH_SIZE_PER_GPU = 10
 
 
 def get_cfg_defaults():

@@ -19,9 +19,9 @@ from nrseabee.utils import util_io
 # %% FUNC
 def iter_dataset(datasetinfo: CN):
     root = datasetinfo.get("root")
-    #  for imid in datasetinfo.test_ids:
+    #  for imid in datasetinfo.test_areas:
     for imid, iminfo in datasetinfo.images.items():
-        if "test_ids" in datasetinfo and imid not in datasetinfo.test_ids:
+        if "test_areas" in datasetinfo and imid not in datasetinfo.test_areas:
             continue
         fpath_img = iminfo.image_path
         fpath_gt = iminfo.get("annotation_path")

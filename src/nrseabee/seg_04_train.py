@@ -233,26 +233,26 @@ def train_model(dpath_output, idict, cfg):
     model.to(device)
 
     # %% DATALOADER
-    all_img_ids = set(datasetinfo.images.keys())
-    test_img_ids = set(datasetinfo.test_ids)
-    val_img_ids = set(datasetinfo.val_ids)
-    train_img_ids = all_img_ids - test_img_ids - val_img_ids
+    all_img_areas = set(datasetinfo.images.keys())
+    test_img_areas = set(datasetinfo.test_areas)
+    val_img_areas = set(datasetinfo.val_areas)
+    train_img_areas = all_img_areas - test_img_areas - val_img_areas
 
     train_set = TrainSegmDataset(
         datasetinfo,
-        train_img_ids,
+        train_img_areas,
         n_samples=cfg.TRAIN.N_SAMPLES,
         pre_norm=cfg.TRAIN.PRE_NORM,
-        ignore_index=datasetinfo.get("ignore_index"),
+        ignore_index=cfg.DATASET.IGNORE_INDEX,
         aug=aug_train,
         cache=cfg.TRAIN.CACHE
     )
     val_set = TrainSegmDataset(
         datasetinfo,
-        val_img_ids,
+        val_img_areas,
         n_samples=cfg.VAL.N_SAMPLES,
         pre_norm=cfg.VAL.PRE_NORM,
-        ignore_index=datasetinfo.get("ignore_index"),
+        ignore_index=cfg.DATASET.IGNORE_INDEX,
         aug=aug_val,
         cache=cfg.VAL.CACHE
     )
@@ -270,7 +270,7 @@ def train_model(dpath_output, idict, cfg):
 
     # %% OPTIMZER
     # criterion = ACW_loss(ignore_index=datasetinfo.ignore_index).to(device)
-    criterion = ComboLoss(ignore_index=datasetinfo.ignore_index).to(device)
+    criterion = ComboLoss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)
