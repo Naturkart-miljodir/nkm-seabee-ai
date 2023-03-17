@@ -1,20 +1,15 @@
 
-from pathlib import Path
+from traceback import print_exception
 from click.testing import CliRunner
-from yacs.config import CfgNode as CN
 
 import pytest
 
 from nrseabee import (
+    seg_pre_processing,
     seg_02_EDA,
     seg_04_train,
-    seg_05_test
-)
-
-
-TEST_DATADIR = Path(
-    "/nr/samba/jodata9/pro/seabee/data/"
-    "2020_niva_frisk_oslofjord/raster/resampled_5cm/training_data"
+    seg_05_test,
+    seg_post_processing
 )
 
 
@@ -30,7 +25,7 @@ def datadir(tmp_path_factory):
 
 @pytest.fixture
 def inputdef():
-    return "config/input_tox_seg.yml"
+    return "config/input_runde_2022_msi_niva.yaml"
 
 
 @pytest.fixture(scope="module")
@@ -53,9 +48,11 @@ def cfg(datadir):
 
 def test_seg_chain(runner, datadir, inputdef, cfg):
     steps = [
+        seg_pre_processing,
         seg_02_EDA,
         seg_04_train,
-        seg_05_test
+        seg_05_test,
+        seg_post_processing
     ]
     idef = inputdef
     for step in steps:
@@ -66,9 +63,8 @@ def test_seg_chain(runner, datadir, inputdef, cfg):
             step.cli,
             [str(idef), "-o", str(odef), "-c", str(cfg)]
         )
-        print(result.output)
         if result.exit_code:
-            print(result.exc_info)
+            print_exception(*result.exc_info)
         assert result.exit_code == 0
         idef = odef
         assert idef.exists(), "No output found"
