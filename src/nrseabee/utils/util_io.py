@@ -110,7 +110,11 @@ def export_model(
     shutil.copyfile(model_path, dpath_export)
 
 
-def import_model(model_id: str, cfg: CN) -> Path:
+def import_model(
+    model_id: str,
+    cfg: CN,
+    pretrained: bool = False
+) -> Path:
     """Import model from model database
 
     Parameters
@@ -119,11 +123,16 @@ def import_model(model_id: str, cfg: CN) -> Path:
         Unique Id of model to import
     cfg : CN
         Config Node
+    pretrained : bool
+        Import a pretrained model or regular
 
     Returns
     -------
         Path to imported model
     """
-    fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+    if pretrained:
+        fpath_model = Path(cfg.DPATH_PRETRAINED) / f"{model_id}.zip"
+    else:
+        fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
     assert fpath_model.exists(), "Model '{model_id}' does not exist"
     return fpath_model
