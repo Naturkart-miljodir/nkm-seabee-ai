@@ -6,6 +6,7 @@ import click
 from pathlib import Path
 import numpy as np
 import geopandas as gpd
+from scipy import datasets
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
@@ -25,6 +26,104 @@ def initalize_odict(idict, output_dataset):
     return odict
 
 
+def create_area_mask(subareas, id, image_meta):
+    geom_area = [(shapes[1].geometry, shapes[1]["id"]) for shapes in
+                 subareas.iterrows() if shapes[1]["id"] == id]
+    bbox = geom_area[0][0].bounds
+    xmin, ymin, xmax, ymax = bbox
+    res = image_meta["transform"][0]
+    w = int((xmax - xmin) // res) 
+    h = int((ymax - ymin) // res)
+
+    transform_mask = rasterio.transform.from_bounds(xmin, ymin, xmax, ymax, w, h)
+    area_mask = features.rasterize(geom_area, out_shape=(h, w), fill=0,
+                                   transform=transform_mask,
+                                   all_touched=False,
+                                   dtype=None)
+    area_meta = {
+        "driver": "GTiff",
+        "dtype": "uint8",
+        "height": h,
+        "width": w,
+        "count": 1,
+        "crs": image_meta["crs"],
+        "transform": transform_mask,
+        "compress": 'lzw',
+    }  
+    return area_mask, area_meta
+
+
+def create_annotation_mask(annotations, dataset, ignore_index, area_meta): 
+    geom_anno = [(shapes[1].geometry, int(shapes[1][dataset.code_attr]))
+                 for shapes in annotations.iterrows()]
+    mask = features.rasterize(geom_anno, 
+                              out_shape=(area_meta["height"], area_meta["width"]),
+                              fill=ignore_index,
+                              transform=area_meta["transform"],
+                              all_touched=False, dtype=None).copy()
+    code_polys = np.array([int(shapes[1][dataset.code_attr])
+                           for shapes in annotations.iterrows()])
+    codes = np.sort(np.unique(code_polys))
+    class_polys = [shapes[1][dataset.class_attr]
+                   for shapes in annotations.iterrows()]
+    classes = []
+    for i, code in enumerate(codes):
+        mask[mask == code] = i
+        ind_code = np.where(code_polys == code)[0][0]
+        classes.append(class_polys[ind_code])
+
+    anno_mask = mask.astype(np.uint8)
+    anno_meta = {"codes": codes, "classes": classes}
+
+    return anno_mask, anno_meta
+
+
+def get_image_meta(dataset):
+    images = dataset.images
+    img_0 = [i for i in images.keys()][0]
+    img_path = Path(dataset.root) / images[img_0].image_path
+    with rasterio.open(img_path, "r") as src:
+        profile = src.profile
+        n_bands = src.count
+        crs = src.crs
+        transform = src.transform
+        nodata = src.nodata
+
+    image_meta = {"profile": profile, "crs": crs, 
+                  "transform": transform, "n_bands": n_bands,
+                  "nodata": nodata}
+    return image_meta
+
+
+def extract_image_subarea(dataset, area_meta, n_bands):
+    area_transform = area_meta["transform"]
+    h, w = area_meta["height"], area_meta["width"]
+    img_out = np.zeros((n_bands, h, w)).astype(np.float32)
+    for i, img_i in enumerate(dataset.images.keys()):
+        img_path = Path(dataset.root) / dataset.images[img_i].image_path
+        with rasterio.open(img_path, "r") as src:
+            window_bounds = rasterio.windows.from_bounds(
+                            area_transform[2],
+                            area_transform[5] + area_transform[4] * h,
+                            area_transform[2] + area_transform[0] * w,
+                            area_transform[5], src.transform)
+
+            img_n = src.read(window=window_bounds)
+        if ((window_bounds.col_off+window_bounds.width) < 0 or
+           (window_bounds.row_off+window_bounds.height) < 0):
+            continue
+
+        start_row = max([int(np.floor(-window_bounds.row_off)), 0])
+        start_col = max([int(np.floor(-window_bounds.col_off)), 0])
+        img_sub = img_out[:, start_row:(start_row + img_n.shape[1]),
+                          start_col:(start_col + img_n.shape[2])]
+
+        img_sub[img_n != dataset["nodata"]] = img_n[img_n != dataset["nodata"]]
+        img_out[:, start_row:(start_row + img_n.shape[1]),
+                start_col:(start_col + img_n.shape[2])] = img_sub
+    return img_out
+
+
 def pre_process(idict, cfg):
     dataset = idict.dataset
 
@@ -32,6 +131,102 @@ def pre_process(idict, cfg):
         odict = pre_process_annotation(idict, cfg)
     else:
         odict = pre_process_no_annotation(idict, cfg)
+
+    return odict
+
+
+def pre_process_annotation(idict, cfg):
+    dataset = idict.dataset
+
+    # Paths
+    output_dataset = Path(cfg.DPATH_WORK) / "dataset"
+    Path.mkdir(output_dataset, parents=True, exist_ok=True)
+    main_path = dataset.root
+    output_image_path = output_dataset / "images"
+    Path.mkdir(output_image_path, parents=True, exist_ok=True)
+    output_anno_path = output_dataset / "annotations" / dataset.class_attr
+    Path.mkdir(output_anno_path, parents=True, exist_ok=True)
+
+    image_meta = get_image_meta(dataset)
+    profile = image_meta["profile"]
+    dataset["nodata"] = idict["dataset"].get("nodata", image_meta["nodata"])
+
+    gpkg_file = Path(main_path) / dataset.annotations
+    subareas = gpd.read_file(gpkg_file, layer=dataset.area_attr)
+    subareas = subareas.to_crs(image_meta["crs"])
+    subareas_indices = subareas["id"].unique()
+
+    annotations = gpd.read_file(gpkg_file, layer="annotation")
+    annotations = annotations.to_crs(image_meta["crs"])
+    annotations.dropna(subset=[dataset.class_attr], inplace=True)
+
+    valid_subareas = []
+    for id_subarea in subareas_indices:
+        area_mask, area_meta = create_area_mask(subareas,
+                                                id_subarea,
+                                                image_meta)
+        anno_mask, anno_meta = create_annotation_mask(annotations,
+                                                      dataset,
+                                                      cfg.DATASET.IGNORE_INDEX,
+                                                      area_meta)
+        if (np.all(anno_mask == cfg.DATASET.IGNORE_INDEX) and
+           id_subarea not in dataset.test_areas):
+            continue
+
+        valid_subareas.append(id_subarea)
+        
+        img_subarea = extract_image_subarea(dataset, 
+                                            area_meta, 
+                                            image_meta["n_bands"])
+
+        # Output images
+        nodata_value = idict["dataset"].get("nodata")
+        profile.update(compress="lzw", 
+                       count=img_subarea.shape[0],
+                       height=area_meta["height"],
+                       width=area_meta["width"],
+                       crs=image_meta["crs"],
+                       transform=area_meta["transform"],
+                       nodata=nodata_value,
+                       dtype=img_subarea.dtype)
+
+        output_img_name = Path.joinpath(output_image_path, "subarea_" +
+                                        str(id_subarea) + ".tif")
+
+        with rasterio.open(output_img_name, 'w', **profile) as dst:
+            dst.write(img_subarea)
+
+        profile.update(count=1, 
+                       nodata=cfg.DATASET.IGNORE_INDEX, 
+                       dtype=anno_mask.dtype)
+        anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
+
+        output_anno_name = Path.joinpath(output_anno_path, "subarea_" +
+                                         str(id_subarea) + ".tif")
+        with rasterio.open(output_anno_name, "w", **profile) as dst:
+            dst.write(np.expand_dims(anno_mask, 0))
+
+    test_areas_str = ["area_" + str(id) for id in dataset.test_areas]
+    val_areas_str = ["area_" + str(id) for id in dataset.val_areas]
+    odict = initalize_odict(idict, output_dataset)
+    odict.dataset.test_areas = test_areas_str
+    odict.dataset.val_areas = val_areas_str
+    odict.dataset.codes = anno_meta["codes"].tolist()
+    odict.dataset.classes = anno_meta["classes"]
+
+    images = {}
+    for id_subarea in valid_subareas:
+        subarea = "area_" + str(id_subarea)
+        img_path = str(Path.joinpath(output_image_path, "subarea_" +
+                       str(id_subarea) + ".tif"))
+        anno_path = str(Path.joinpath(output_anno_path, "subarea_" +
+                        str(id_subarea) + ".tif"))
+        images[subarea] = {"image_path": img_path,
+                           "annotation_path": anno_path}
+
+    odict["dataset"]["images"] = CN(init_dict=images)
+    odict["dataset"]["n_bands"] = image_meta["n_bands"]
+    odict["dataset"]["nodata"] = nodata_value
 
     return odict
 
@@ -61,173 +256,6 @@ def pre_process_no_annotation(idict, cfg):
 
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
-    odict["dataset"]["n_bands"] = n_bands
-    odict["dataset"]["nodata"] = nodata
-
-    return odict
-
-
-def pre_process_annotation(idict, cfg):
-    dataset = idict.dataset
-    output_dataset = Path(cfg.DPATH_WORK) / "dataset"
-
-    main_path = dataset.root
-    images = dataset.images
-
-    # Loop all images for dataset
-    up, down, left, right = -np.inf, np.inf, np.inf, -np.inf
-    for i, img_i in enumerate(images.keys()):
-        img_path = Path(main_path) / images[img_i].image_path
-
-        with rasterio.open(img_path, "r") as src:
-            transform = src.transform
-            h, w = src.height, src.width
-            crs = src.crs
-            profile = src.profile
-            n_bands = src.count
-
-        nodata_value = idict.get("dataset").get("nodata", profile["nodata"])
-        up = max(up, transform[5])
-        left = min(left, transform[2])
-        down = min(down, transform[5] + transform[4]*h)
-        right = max(right, transform[2] + transform[0]*w)
-        transform = rasterio.Affine(transform[0], transform[1], left,
-                                    transform[3], transform[4], up)
-        h = np.ceil((down-up)/transform[4]).astype(int)
-        w = np.ceil((right-left)/transform[0]).astype(int)
-
-        # Get annotations
-        gpkg_file = Path(main_path) / dataset.annotations
-        subareas = gpd.read_file(gpkg_file, layer=dataset.area_attr)
-        subareas = subareas.to_crs(crs)
-        subareas_indices = subareas["id"].unique()
-
-        # Check that test_areas and val_areas are in subareas
-        check = [item in subareas_indices for item in dataset.test_areas]
-        if len(dataset.test_areas) > 0 and not all(check):
-            print("Error: Test areas not in subareas.")
-            return
-
-        check = [item in subareas_indices for item in dataset.val_areas]
-        if len(dataset.val_areas) > 0 and not all(check):
-            print("Error: Val areas not in subareas.")
-            return
-
-        annotations = gpd.read_file(gpkg_file, layer="annotation")
-        annotations = annotations.to_crs(crs)
-        geom_area = [(shapes[1].geometry, shapes[1]["id"]) for shapes in
-                     subareas.iterrows()]
-        area_mask = features.rasterize(geom_area, out_shape=(h, w), fill=0,
-                                       transform=transform, all_touched=False,
-                                       dtype=None)
-
-        annotations.dropna(subset=[dataset.class_attr], inplace=True)
-        geom_anno = [(shapes[1].geometry, int(shapes[1][dataset.code_attr]))
-                     for shapes in annotations.iterrows()]
-        mask = features.rasterize(geom_anno, out_shape=(h, w),
-                                  fill=cfg.DATASET.IGNORE_INDEX,
-                                  transform=transform,
-                                  all_touched=False, dtype=None).copy()
-        code_polys = np.array([int(shapes[1][dataset.code_attr])
-                               for shapes in annotations.iterrows()])
-        codes = np.sort(np.unique(code_polys))
-        class_polys = [shapes[1][dataset.class_attr]
-                       for shapes in annotations.iterrows()]
-        classes = []
-        for i, code in enumerate(codes):
-            mask[mask == code] = i
-            ind_code = np.where(code_polys == code)[0][0]
-            classes.append(class_polys[ind_code])
-        anno_mask = mask.astype(np.uint8)
-
-        # Output files
-        Path.mkdir(output_dataset, parents=True, exist_ok=True)
-        output_subareas_name = output_dataset / "subareas.tif"
-        profile.update({'height': h, 'width': w, 'count': 1,
-                        'transform': transform, 'dtype': np.uint8,
-                        'nodata': cfg.DATASET.IGNORE_INDEX})
-        with rasterio.open(output_subareas_name, 'w', **profile) as dst:
-            dst.write(np.expand_dims(area_mask, 0))
-
-        for id_subarea in subareas_indices:
-            print(id_subarea)
-            indices = np.where(area_mask == id_subarea)
-            min_y, max_y = indices[0].min(), indices[0].max()
-            min_x, max_x = indices[1].min(), indices[1].max()
-
-            window = Window(min_x, min_y, max_x-min_x, max_y-min_y)
-            with rasterio.open(output_subareas_name, "r") as src:
-                transform_win = src.window_transform(window)
-                profile = src.profile
-                profile.update({'height': max_y-min_y, 'width': max_x-min_x,
-                                'transform': transform_win})
-
-            output_image_path = output_dataset / "images"
-            Path.mkdir(output_image_path, parents=True, exist_ok=True)
-            output_img_name = Path.joinpath(output_image_path, "subarea_" +
-                                            str(id_subarea) + ".tif")
-
-            img_out = np.zeros((n_bands, max_y-min_y, max_x-min_x)).astype(np.float32)
-            for i, img_i in enumerate(images.keys()):
-                img_path = Path(main_path) / images[img_i].image_path
-                with rasterio.open(img_path, "r") as src:
-                    window_bounds = rasterio.windows.from_bounds(
-                                  transform_win[2],
-                                  transform_win[5] + transform_win[4] * (max_y - min_y),
-                                  transform_win[2] + transform_win[0] * (max_x - min_x),
-                                  transform_win[5], src.transform)
-
-                    if ((window_bounds.col_off+window_bounds.width) < 0 or
-                       (window_bounds.row_off+window_bounds.height)) < 0:
-                        continue
-
-                    img_n = src.read(window=window_bounds)
-                    start_row = max([-int(np.floor(window_bounds.row_off)), 0])
-                    start_col = max([-int(np.floor(window_bounds.col_off)), 0])
-                    img_sub = img_out[:, start_row:img_n.shape[1],
-                                      start_col:(start_col+img_n.shape[2])]
-
-                    img_sub[img_n > 0] = img_n[img_n > 0]
-                    img_out[:, start_row:img_n.shape[1],
-                            start_col:(start_col+img_n.shape[2])] = img_sub
-            nodata = idict["dataset"].get("nodata", profile["nodata"])
-            profile.update(compress="lzw", count=img_out.shape[0],
-                           nodata=nodata_value,
-                           dtype=img_out.dtype, driver="GTiff")
-            with rasterio.open(output_img_name, 'w', **profile) as dst:
-                dst.write(img_out)
-
-            profile.update(compress="lzw", count=1, nodata=0,
-                           dtype=anno_mask.dtype, driver="GTiff")
-            anno_mask_id = anno_mask[min_y:max_y, min_x:max_x]
-            anno_mask_id[img_out[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
-            output_anno_path = output_dataset / "annotations" / dataset.class_attr
-            Path.mkdir(output_anno_path, parents=True, exist_ok=True)
-
-            output_anno_name = Path.joinpath(output_anno_path, "subarea_" +
-                                             str(id_subarea) + ".tif")
-            with rasterio.open(output_anno_name, "w", **profile) as dst:
-                dst.write(np.expand_dims(anno_mask_id, 0))
-
-    test_areas_str = ["area_" + str(id) for id in dataset.test_areas]
-    val_areas_str = ["area_" + str(id) for id in dataset.val_areas]
-    odict = initalize_odict(idict, output_dataset)
-    odict.dataset.test_areas = test_areas_str
-    odict.dataset.val_areas = val_areas_str
-    odict.dataset.codes = codes.tolist()
-    odict.dataset.classes = classes
-
-    images = {}
-    for id_subarea in subareas_indices:
-        subarea = "area_" + str(id_subarea)
-        img_path = str(Path.joinpath(output_image_path, "subarea_" +
-                       str(id_subarea) + ".tif"))
-        anno_path = str(Path.joinpath(output_anno_path, "subarea_" +
-                        str(id_subarea) + ".tif"))
-        images[subarea] = {"image_path": img_path,
-                           "annotation_path": anno_path}
-
-    odict["dataset"]["images"] = CN(init_dict=images)
     odict["dataset"]["n_bands"] = n_bands
     odict["dataset"]["nodata"] = nodata
 
