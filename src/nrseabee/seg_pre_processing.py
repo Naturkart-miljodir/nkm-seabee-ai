@@ -1,19 +1,16 @@
 import os
 import rasterio
 import rasterio.features as features
-from rasterio.windows import Window
 import click
 from pathlib import Path
 import numpy as np
 import geopandas as gpd
-from scipy import datasets
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 
 
 def initalize_odict(idict, output_dataset):
-    dataset = idict.dataset
     odict = CN(init_dict={"mode": idict.mode,
                           "task": idict.task,
                           "dataset": {"root": str(output_dataset),
@@ -32,9 +29,8 @@ def create_area_mask(subareas, id, image_meta):
     bbox = geom_area[0][0].bounds
     xmin, ymin, xmax, ymax = bbox
     res = image_meta["transform"][0]
-    w = int((xmax - xmin) // res) 
-    h = int((ymax - ymin) // res)
-
+    w = int(np.round((xmax - xmin) / res)) 
+    h = int(np.round((ymax - ymin) / res))
     transform_mask = rasterio.transform.from_bounds(xmin, ymin, xmax, ymax, w, h)
     area_mask = features.rasterize(geom_area, out_shape=(h, w), fill=0,
                                    transform=transform_mask,
@@ -162,13 +158,17 @@ def pre_process_annotation(idict, cfg):
 
     valid_subareas = []
     for id_subarea in subareas_indices:
-        area_mask, area_meta = create_area_mask(subareas,
-                                                id_subarea,
-                                                image_meta)
-        anno_mask, anno_meta = create_annotation_mask(annotations,
-                                                      dataset,
-                                                      cfg.DATASET.IGNORE_INDEX,
-                                                      area_meta)
+        area_mask, area_meta = create_area_mask(
+            subareas, 
+            id_subarea, 
+            image_meta
+        )
+        anno_mask, anno_meta = create_annotation_mask(
+            annotations,
+            dataset,
+            cfg.DATASET.IGNORE_INDEX,
+            area_meta
+        )
         if (np.all(anno_mask == cfg.DATASET.IGNORE_INDEX) and
            id_subarea not in dataset.test_areas):
             continue
