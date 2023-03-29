@@ -175,7 +175,7 @@ class DeepLabV3Plus(nn.Module):
             for w in self.layer0[0].parameters():
                 for i in range(0, in_channels - wP.shape[1]):
                     wP = torch.cat((wP, wP[:,2,:,:].unsqueeze(1)), 1)
-                w.data.copy_(wP)
+                    w.data.copy_(wP)
 
             self.layer0[1].load_state_dict(resnet_pretrained.bn1.state_dict())
             self.layer1.load_state_dict(resnet_pretrained.layer1.state_dict())

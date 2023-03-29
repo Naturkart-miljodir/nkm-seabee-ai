@@ -182,7 +182,14 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
     print(f"* Acc: {avg_acc.val:.3f}, IOU: {avg_iou.val:.3f}")
     return (avg_val_loss.val, avg_acc.val, avg_iou.val)
 
-def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
+def load_model(idict, cfg):
+    model_name = idict.model.network
+    in_channels = idict.dataset.n_bands
+    n_classes = len(idict.dataset.classes)
+    backbone = cfg.MODEL.BACKBONE
+    pretrained_local = cfg.MODEL.PRETRAINED
+    dpath_pretrained = Path(cfg.DPATH_PRETRAINED)
+
     if model_name == "unet":
         from nrseabee.model.model_UNET import ResUNET
         model = ResUNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
@@ -192,12 +199,26 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
     elif model_name == "ddcm":
         from nrseabee.model.model_DDCM import DDCM_R50_Seabee
         model = DDCM_R50_Seabee(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
-    elif model_name == "scg_unet":
-        from model.model_SCG_UNET import SCG_UNET
-        model = SCG_UNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
+    # elif model_name == "scg_unet":
+        # from model.model_SCG_UNET import SCG_UNET
+        # model = SCG_UNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     else:
-        raise ValueError(f"{cfg.MODEL.NAME} is not supported")
+        raise ValueError(f"{model_name} is not supported")
+
+    # use pretrained oslo model
+    if dpath_pretrained:
+        ds = "Multi" if in_channels > 3 else "RGB"
+        name = model_name.upper()
+        fpath_model_pretrained = str(dpath_pretrained) + f"/{ds}_{name}.pth"
+        print(f"Loading: {fpath_model_pretrained}")
+        pre_dict = torch.load(fpath_model_pretrained)
+        model_dict = model.state_dict()
+        pre_dict = {k:v for k,v in pre_dict.items() if v.size() == model_dict[k].size() }
+        model_dict.update(pre_dict)
+        model.load_state_dict(model_dict)
+
     return model
+
 
 
 # %% MAIN
@@ -224,12 +245,7 @@ def train_model(dpath_output, idict, cfg):
     ])
 
     # %% LOAD MODEL
-    model = load_model(
-                       in_channels=idict.dataset.n_bands,
-                       n_classes=len(idict.dataset.classes),
-                       model_name=idict.model.network,
-                       backbone=cfg.MODEL.BACKBONE,
-                       pretrained_local=cfg.MODEL.PRETRAINED)
+    model = load_model(idict, cfg)
     model.to(device)
 
     # %% DATALOADER
@@ -357,12 +373,6 @@ def train_model(dpath_output, idict, cfg):
             dpath_epoch.link_to(dpath_best)
             print("Best record and model updated!")
     return dpath_best
-
-
-def main(args):
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.config)
-    train_model(cfg)
 
 
 @click.command()

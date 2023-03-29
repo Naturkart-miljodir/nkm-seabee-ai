@@ -133,7 +133,7 @@ def pre_process(idict, cfg):
     elif odict["dataset"]["n_bands"] == 3:
         odict["dataset"]["bands"] = [1,2,3]
     else:
-        raise ValueError("The number of bands is not 5 or 3. Not supported!")
+        raise ValueError("The number of bands is not 5(MSI) or 3(RGB) -> Not supported!")
 
     return odict
 

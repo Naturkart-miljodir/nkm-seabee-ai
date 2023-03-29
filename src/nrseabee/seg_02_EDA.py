@@ -114,14 +114,7 @@ def eda(dataset, cfg):
     print(f"Report is written to: {fpath_csv}")
 
 
-# %% MAIN
-def main(cfg):
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.config)
-    cfg.freeze()
-    eda(cfg)
-
-
+# %% CLI
 @click.command()
 @click.argument("input", nargs=-1,
                 type=click.Path(exists=True, dir_okay=False))
@@ -130,13 +123,10 @@ def main(cfg):
               help="Filename to write output")
 @click.option("--config", "-c", default=None, multiple=True,
               type=click.Path(dir_okay=False))
-@click.option("--plot-hists", type=bool, default=None, is_flag=True)
-def cli(input, output, config, plot_hists):
+def cli(input, output, config):
     cfg = get_cfg_defaults()
     for c in config:
         cfg.merge_from_file(c)
-    if plot_hists is not None:
-        cfg.EDA.PLOT_HISTS = plot_hists
 
     with open(input[0]) as fid:
         idict = CN.load_cfg(fid)
@@ -145,7 +135,6 @@ def cli(input, output, config, plot_hists):
         idict.merge_from_file(ifile)
 
     eda(idict.dataset, cfg)
-    #  print(cfg)
 
     if output is not None:
         with open(output, "w") as fid:
@@ -153,6 +142,12 @@ def cli(input, output, config, plot_hists):
 
 # %% ARGS
 if __name__ == "__main__":
+    def main(cfg):
+        cfg = get_cfg_defaults()
+        cfg.merge_from_file(args.config)
+        cfg.freeze()
+        eda(cfg)
+
     import argparse
 
     parser = argparse.ArgumentParser(description="Perform basic image and GT check and report as summary.csv.")
