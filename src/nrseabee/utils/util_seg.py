@@ -160,7 +160,6 @@ def save_to_csv(dict_score, fpath, precision=2):
         w.writerow(dict_score.keys())
         w.writerow(map(lambda x: (round(x, precision)), dict_score.values()))
         print(f"saved: {fpath}")
-    return None
 
 # %% PLOT
 def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):
@@ -170,21 +169,16 @@ def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):
     cmap = mcolors.ListedColormap(opt.COLORS)
     fig, ax = plt.subplots(1, 2, constrained_layout=True, figsize=figsize)
     (ax1, ax2) = ax.flatten()
-    # fig = plt.figure(figsize=(10,5))
-    # ax = fig.add_subplot(1, 2, 1)
     ax1.imshow(gt, cmap=cmap, norm=mcolors.BoundaryNorm(bins_colorbar, cmap.N))
     ax1.set_title("GT")
-    # ax = fig.add_subplot(1, 2, 2)
     handle = ax2.imshow(pred, cmap=cmap, norm=mcolors.BoundaryNorm(bins_colorbar, cmap.N))
     ax2.set_title("Pred")
     cb = plt.colorbar(handle, ax=ax2)
     cb.set_ticks(opt.KEYS)
     cb.set_ticklabels(opt.CLASSES)
     fig.suptitle(title)
-    # plt.tight_layout()
     plt.show()
     plt.close()
-    return None
 
 def show_ImgAndGt(img, gt, bins, opt, title, figsize=(10,5)):
     '''
@@ -203,7 +197,6 @@ def show_ImgAndGt(img, gt, bins, opt, title, figsize=(10,5)):
     fig.suptitle(title)
     plt.show()
     plt.close()
-    return None
 
 def plot_stacked_hist(hists, bnamesIm, classes, figsize=(10,5), width=0.5, title="Label Distribution"):
     fig, ax = plt.subplots(1, 1, constrained_layout=True, figsize=figsize)
@@ -216,5 +209,4 @@ def plot_stacked_hist(hists, bnamesIm, classes, figsize=(10,5), width=0.5, title
     ax.legend()
     plt.show()
     plt.close()
-    return None
 

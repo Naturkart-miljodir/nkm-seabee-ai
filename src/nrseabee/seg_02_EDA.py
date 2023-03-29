@@ -12,7 +12,7 @@ from tabulate import tabulate
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import show_ImgAndGt, plot_stacked_hist
+from nrseabee.utils.util_seg import plot_stacked_hist
 
 
 # %% FUNC
@@ -65,17 +65,10 @@ def perform_and_save_EDA(
 
 
 def eda(dataset, cfg):
-    dpath_save = Path(cfg.DPATH_WORK) / "eda"
-    dpath_save.mkdir(exist_ok=True)
+    dpath_work = Path(cfg.DPATH_WORK) / "eda"
+    dpath_work.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
-    if cfg.EDA.SHOW_RANDOM:
-        k = random.choice(range(len(fpaths_img)))
-        img = read_tiff_with_rasterio(fpaths_img[k], bands=cfg.DATASET.BANDS)
-        gt = read_pngGT_as_uint(fpaths_gt[k])
-        text = f"{fpaths_img[k].name}"
-        show_ImgAndGt(img, gt, bins, opt, text)
-
     print("performing EDA...")
     dfEDA = perform_and_save_EDA(dataset, bins, dataset.classes)
 
@@ -115,7 +108,7 @@ def eda(dataset, cfg):
         if a < b * 0.1:
             print(f"Warning: class {k} is {a:.2f}% in Train, but {b:.2f}% in Test!!")
 
-    fpath_csv = dpath_save / "summary.csv"
+    fpath_csv = dpath_work / "summary.csv"
     dfEDA.to_csv(fpath_csv)
     print(tabulate(dfEDA, headers="keys", tablefmt="psql"))
     print(f"Report is written to: {fpath_csv}")
@@ -137,14 +130,11 @@ def main(cfg):
               help="Filename to write output")
 @click.option("--config", "-c", default=None, multiple=True,
               type=click.Path(dir_okay=False))
-@click.option("--show-random", type=bool, default=None, is_flag=True)
 @click.option("--plot-hists", type=bool, default=None, is_flag=True)
-def cli(input, output, config, show_random, plot_hists):
+def cli(input, output, config, plot_hists):
     cfg = get_cfg_defaults()
     for c in config:
         cfg.merge_from_file(c)
-    if show_random is not None:
-        cfg.EDA.SHOW_RANDOM = show_random
     if plot_hists is not None:
         cfg.EDA.PLOT_HISTS = plot_hists
 

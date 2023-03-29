@@ -76,7 +76,6 @@ class TrainSegmDataset(BaseSegmDataset):
         pre_norm: bool,
         ignore_index: int = 255,
         aug: Optional[Sequence[Callable]] = None,
-        bands: Sequence[int] = None,
         cache: bool = True,
         **kwargs
     ) -> None:
@@ -91,7 +90,7 @@ class TrainSegmDataset(BaseSegmDataset):
             **kwargs
         )
 
-        self.bands = bands
+        self.bands = datasetinfo.bands
         self.cache = cache
         self.img_cache = {}
         self.gt_cache = {}
