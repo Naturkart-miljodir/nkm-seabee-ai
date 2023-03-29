@@ -67,7 +67,6 @@ def _accuracy_from_output(output, target, topk=(1,), ignore_value = 255):
     mask_valid = target != ignore_value
     with torch.no_grad():
         maxk = max(topk)
-        batch_size = target.size(0)
         # total_pixel = target.size(1)*target.size(2)
         total_pixel = mask_valid.sum()
 
@@ -75,12 +74,11 @@ def _accuracy_from_output(output, target, topk=(1,), ignore_value = 255):
         correct=pred.eq(target.unsqueeze(1).expand_as(pred))# (bs, len(topk), 256, 256)
         res = []
         for k in range(len(topk)):
-            correct_k = correct[:,k,:,:].flatten().int()[mask_valid.flatten()==True].sum() # for all batches
-            # res.append(correct_k.float().div(total_pixel * batch_size))
+            correct_k = correct[:,k,:,:].flatten().int()[mask_valid.flatten()].sum() # for all batches
             res.append(correct_k.float().div(total_pixel))
         return res
 
-def compute_iou(pred, gt, bins_hist, toNaN=False, ignore_value = 255):
+def compute_iou(pred, gt, bins_hist, toNaN=True, ignore_value = 255):
     '''
     gt: uint8
     Assumes no empty class, inaccurate iou=0 for empty class
@@ -90,11 +88,11 @@ def compute_iou(pred, gt, bins_hist, toNaN=False, ignore_value = 255):
 
     # Compute area intersection:
     intersection = pred[pred == gt]
-    (area_intersection, _) = np.histogram(intersection, bins=bins_hist)
+    area_intersection = np.histogram(intersection, bins=bins_hist)[0]
 
     # Compute area union:
-    (area_pred, _) = np.histogram(pred, bins=bins_hist)
-    (area_lab, _) = np.histogram(gt, bins=bins_hist)
+    area_pred = np.histogram(pred, bins=bins_hist)[0]
+    area_lab = np.histogram(gt, bins=bins_hist)[0]
     area_union = area_pred + area_lab - area_intersection
 
     iou = area_intersection / (area_union+1e-10)
@@ -156,7 +154,6 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
 
     model.eval()
 
-    # tic = time.time()
     with torch.no_grad():
         for i, (inputs, targets) in enumerate(val_loader):
             inputs, targets = inputs.to(device), targets.to(device)
@@ -173,8 +170,8 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
             # compute & record miou
             gt = targets.data.squeeze(0).cpu().numpy()
             pred = outputs.data.max(1)[1].squeeze(1).squeeze(0).cpu().numpy()
-            iou = compute_iou(pred, gt, bins_hist)
-            avg_iou.update(iou.mean())
+            iou = compute_iou(pred, gt, bins_hist, toNaN=True)
+            avg_iou.update(np.nanmean(iou))
 
             if i % print_freq == 0:
                 progress.display(i)

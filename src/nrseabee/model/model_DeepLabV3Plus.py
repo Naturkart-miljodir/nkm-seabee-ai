@@ -7,17 +7,6 @@ import torch.nn.functional as F
 
 from . import backbone_resnet
 
-# %% MISC
-# def choose_backbone(backbone, output_stride):
-    # if backbone == 'resnet':
-        # return resnet.ResNet50(output_stride)# TODO ResNet50
-    # elif backbone == 'xception':
-        # return xception.AlignedXception(output_stride)
-    # elif backbone == 'mobilenet':
-        # return mobilenet.MobileNetV2(output_stride)
-    # else:
-        # raise NotImplementedError
-
 # %% LOW-LV
 class _ASPPConv3x3(nn.Sequential):
     def __init__(self, high_lv_channels, planes, dilation):
@@ -28,7 +17,6 @@ class _ASPPConv3x3(nn.Sequential):
         )
 
 class _ASPPPooling(nn.Sequential):
-    #TODO merge into ASPP
     def __init__(self, high_lv_channels, planes):
         super().__init__(
             nn.AdaptiveAvgPool2d(1),
@@ -139,17 +127,8 @@ class DeepLabV3Plus(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(planes_final, n_classes, 1)
         )
-        # self.final = nn.Sequential(nn.Conv2d(low_lv_channels+48, 256, kernel_size=3, stride=1, padding=1, bias=False),
-                                       # BatchNorm(256),
-                                       # nn.ReLU(),
-                                       # nn.Dropout(0.5),
-                                       # nn.Conv2d(256, 256, kernel_size=3, stride=1, padding=1, bias=False),
-                                       # BatchNorm(256),
-                                       # nn.ReLU(),
-                                       # nn.Dropout(0.1),
-                                       # nn.Conv2d(256, num_classes, kernel_size=1, stride=1))
 
-        for child in self.children():#children non-recursive
+        for child in self.children():
             if isinstance(child, (ASPP, Decoder)):
                 for m in child.modules():
                     if isinstance(m, nn.Conv2d):
@@ -175,7 +154,7 @@ class DeepLabV3Plus(nn.Module):
             for w in self.layer0[0].parameters():
                 for i in range(0, in_channels - wP.shape[1]):
                     wP = torch.cat((wP, wP[:,2,:,:].unsqueeze(1)), 1)
-                    w.data.copy_(wP)
+                w.data.copy_(wP)
 
             self.layer0[1].load_state_dict(resnet_pretrained.bn1.state_dict())
             self.layer1.load_state_dict(resnet_pretrained.layer1.state_dict())
