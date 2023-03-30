@@ -65,15 +65,15 @@ def perform_and_save_EDA(
 
 
 def eda(dataset, cfg):
-    dpath_work = Path(cfg.DPATH_WORK) / "eda"
-    dpath_work.mkdir(exist_ok=True)
+    dpath_eda = Path(cfg.DPATH_WORK) / "eda"
+    dpath_eda.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
     print("performing EDA...")
     dfEDA = perform_and_save_EDA(dataset, bins, dataset.classes)
 
-    if cfg.EDA.PLOT_HISTS:
-        plot_stacked_hist(hists, dfEDA.index.tolist(), dataset.classes)
+    fpath_hist = dpath_eda / "stacked_hist.png"
+    plot_stacked_hist(fpath_hist, hists, dfEDA.index.tolist(), dataset.classes)
 
     # without IGNORE class
     df_tmp = dfEDA.loc[:, dataset.classes]
@@ -108,7 +108,7 @@ def eda(dataset, cfg):
         if a < b * 0.1:
             print(f"Warning: class {k} is {a:.2f}% in Train, but {b:.2f}% in Test!!")
 
-    fpath_csv = dpath_work / "summary.csv"
+    fpath_csv = dpath_eda / "summary.csv"
     dfEDA.to_csv(fpath_csv)
     print(tabulate(dfEDA, headers="keys", tablefmt="psql"))
     print(f"Report is written to: {fpath_csv}")

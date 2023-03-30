@@ -198,7 +198,7 @@ def show_ImgAndGt(img, gt, bins, opt, title, figsize=(10,5)):
     plt.show()
     plt.close()
 
-def plot_stacked_hist(hists, bnamesIm, classes, figsize=(10,5), width=0.5, title="Label Distribution"):
+def plot_stacked_hist(fpath, hists, bnamesIm, classes, figsize=(10,5), width=0.5, title="Label Distribution"):
     fig, ax = plt.subplots(1, 1, constrained_layout=True, figsize=figsize)
     bottom=np.zeros((hists[0].shape))
     for i,_ in enumerate(bnamesIm):
@@ -209,4 +209,5 @@ def plot_stacked_hist(hists, bnamesIm, classes, figsize=(10,5), width=0.5, title
     ax.legend()
     plt.show()
     plt.close()
+    plt.savefig(fpath)
 

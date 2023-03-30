@@ -40,11 +40,6 @@ _C.MODEL.NAME = "unet"  # "ddcm"#"deeplab", "unet"
 _C.MODEL.BACKBONE = "resnet50"
 _C.MODEL.PRETRAINED = True
 
-# %% EDA
-_C.EDA = CN()
-_C.EDA.PLOT_HISTS = False
-
-
 # %% TRAIN
 _C.TRAIN = CN()
 _C.TRAIN.DEVICE = "cuda:1"  # "cuda:0", if torch.cuda.is_available() else "cpu"
@@ -76,8 +71,6 @@ _C.VAL.CACHE = True
 
 # %% TEST
 _C.TEST = CN()
-_C.TEST.EVAL = False
-_C.TEST.SHOW = False
 _C.TEST.DEVICE = "cuda:1"
 _C.TEST.PRE_NORM = True
 _C.TEST.SIZE = [448, 448]
