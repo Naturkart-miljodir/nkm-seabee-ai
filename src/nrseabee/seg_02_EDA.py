@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import rasterio
 from PIL import Image
+Image.MAX_IMAGE_PIXELS = 1073741824
 from tabulate import tabulate
 from yacs.config import CfgNode as CN
 
@@ -35,10 +36,12 @@ def read_pngGT_as_uint(fpath: Union[str, Path]) -> np.ndarray:
 def perform_and_save_EDA(
         dataset: CN,
         bins: np.ndarray,
-        classes: list
+        classes: list,
+        ignore_index: 255
 ) -> pd.DataFrame:
     dictIm = {}
 
+    hists = []
     for img_id, img_info in dataset.images.items():
         fpath_img = img_info.image_path
         fpath_gt = img_info.annotation_path
@@ -50,18 +53,19 @@ def perform_and_save_EDA(
         print(f"checking: {bnameIm}")
 
         img = read_tiff_with_rasterio(fpath_img, bands=None)
-        mean, std = img.mean(axis=(0, 1)), img.std(axis=(0, 1))
 
         gt = read_pngGT_as_uint(fpath_gt)
+        assert (gt != ignore_index).any(), str(bnameIm) + " has only ignore_values! ABORT! Remove bad subarea!"
         hist = np.histogram(gt.ravel(), bins=bins, density=False)[0]
         hist_perc = np.round(hist / hist.sum() * 100, 2)
+        hists.append(hist)
 
-        dictIm.setdefault(bnameIm, {"shape": img.shape, "mean": np.round(mean, 0).tolist(), "std": np.round(std, 0).tolist()})
+        dictIm.setdefault(bnameIm, {"shape": img.shape})
         dictIm[bnameIm].update(dict(zip(classes, hist)))
         dictIm[bnameIm].update(dict(zip([c + "(%)" for c in classes], hist_perc)))
 
     dfEDA = pd.DataFrame.from_dict(dictIm, orient="index")
-    return dfEDA
+    return dfEDA, hists
 
 
 def eda(dataset, cfg):
@@ -69,8 +73,9 @@ def eda(dataset, cfg):
     dpath_eda.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
+    ignore_index = cfg.DATASET.IGNORE_INDEX
     print("performing EDA...")
-    dfEDA = perform_and_save_EDA(dataset, bins, dataset.classes)
+    dfEDA, hists = perform_and_save_EDA(dataset, bins, dataset.classes, ignore_index)
 
     fpath_hist = dpath_eda / "stacked_hist.png"
     plot_stacked_hist(fpath_hist, hists, dfEDA.index.tolist(), dataset.classes)

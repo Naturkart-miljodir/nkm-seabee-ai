@@ -193,7 +193,6 @@ def plot_stacked_hist(fpath, hists, bnamesIm, classes, figsize=(10,5), width=0.5
     ax.set_ylabel("Pixels")
     ax.set_title(title)
     ax.legend()
-    plt.show()
-    plt.close()
     plt.savefig(fpath)
+    plt.close()
 
