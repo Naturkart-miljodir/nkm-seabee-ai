@@ -60,8 +60,8 @@ def random_seed(seed_value):
         torch.cuda.manual_seed(seed_value)
         torch.cuda.manual_seed_all(seed_value)
 
-def _accuracy_from_output(pred, targets):
-    mask_valid = (targets != 255).cpu().numpy()
+def _accuracy_from_output(pred, targets, ignore_index=255):
+    mask_valid = (targets != ignore_index).cpu().numpy()
     pred_valid = pred[mask_valid]
     gt_valid = targets.cpu().numpy()[mask_valid]
 
@@ -71,8 +71,8 @@ def _accuracy_from_output(pred, targets):
 
     return oAcc
 
-def compute_iou(pred, targets, bins_hist):
-    mask_valid = (targets != 255).cpu().numpy()
+def compute_iou(pred, targets, bins_hist, ignore_index=255):
+    mask_valid = (targets != ignore_index).cpu().numpy()
     pred_valid = pred[mask_valid]
     gt_valid = targets.cpu().numpy()[mask_valid]
 
@@ -95,7 +95,7 @@ def adjust_lr_one_epoch(optimizer, cur_iter, opt, max_iter):
     return None
 
 
-def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, max_iter, opt):
+def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, device, epoch, max_iter, opt, ignore_index):
     avg_train_loss = AverageMeter("Loss",  ":6.4f")
     avg_acc = AverageMeter("Acc", ":6.4f")
     lr_meter = Meter("LR", ":.4e")
@@ -119,7 +119,7 @@ def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, dev
         avg_train_loss.update(loss.item())
         # compute & record accuracy
         pred = outputs.data.max(1)[1].cpu().numpy()
-        acc1 = _accuracy_from_output(pred, targets)
+        acc1 = _accuracy_from_output(pred, targets, ignore_index=ignore_index)
         avg_acc.update(acc1)
 
         # compute gradient and optimizer step
@@ -131,7 +131,7 @@ def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, dev
             progress.display(i)
 
 
-def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, bins_hist):
+def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, bins_hist, ignore_index):
     avg_val_loss = AverageMeter("Val_Loss", ":6.4f")
     avg_acc = AverageMeter("Acc", ":6.4f")
     avg_iou = AverageMeter("IOU", ":6.4f")
@@ -150,11 +150,11 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
 
             pred = outputs.data.max(1)[1].cpu().numpy()
             # compute & record accuracy
-            acc1 = _accuracy_from_output(pred, targets)
+            acc1 = _accuracy_from_output(pred, targets, ignore_index=ignore_index)
             avg_acc.update(acc1)
 
             # compute & record miou
-            mIU = compute_iou(pred, targets, bins_hist)
+            mIU = compute_iou(pred, targets, bins_hist, ignore_index=ignore_index)
             avg_iou.update(mIU)
 
             if i % print_freq == 0:
@@ -262,13 +262,13 @@ def train_model(dpath_output, idict, cfg):
         num_workers=cfg.NUM_WORKERS)
 
     # %% OPTIMZER
-    # criterion = ACW_loss(ignore_index=datasetinfo.ignore_index).to(device)
     criterion = ComboLoss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)
 
     max_iter = cfg.TRAIN.MAX_EPOCH* len(train_loader)
+    ignore_index = cfg.DATASET.IGNORE_INDEX
 
     # %% TRAIN
     fpath_record = dpath_output / "best_record.txt"
@@ -297,7 +297,8 @@ def train_model(dpath_output, idict, cfg):
             device,
             epoch,
             max_iter,
-            cfg.TRAIN
+            cfg.TRAIN,
+            ignore_index
         )
 
         mloss, macc, miou = validate_one_epoch(
@@ -307,7 +308,8 @@ def train_model(dpath_output, idict, cfg):
             device,
             cfg.TRAIN.PRINT_FREQ,
             epoch,
-            bins_hist
+            bins_hist,
+            ignore_index
         )
 
         # update lr
