@@ -24,13 +24,6 @@ _C.DPATH_PRETRAINED = "/nr/samba/jo/pro/SeaBee/pretrained_models/segmentation/"
 
 _C.NUM_WORKERS = 2
 
-# %% DATASET
-_C.DATASET = CN()
-_C.DATASET.CLASSES = []
-_C.DATASET.KEYS = [_ for _ in range(len(_C.DATASET.CLASSES))]
-_C.DATASET.IGNORE_INDEX = 255
-_C.DATASET.NAME = None
-
 # %% MODEL
 _C.MODEL = CN()
 _C.MODEL.ID = None
