@@ -1,0 +1,252 @@
+# %% LIB
+from datetime import datetime
+from pathlib import Path
+
+import click
+import torch
+from yacs.config import CfgNode as CN
+
+from nrseabee.det_defaults import get_cfg_defaults
+from nrseabee.utils import util_io
+
+import torchvision
+from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
+from nrseabee.model.model_multitask_rcnn import MyMultitaskRoIHeads
+import time
+import json
+import cv2
+from nrseabee.utils.util_det_predict import predict_per_img
+import os
+import copy
+from pycocotools.coco import COCO
+import numpy as np
+from pycocotools.cocoeval import COCOeval
+from nrseabee.utils.util_det_eval import get_accuracy_per_subtask
+
+
+# %% MAIN
+def test_model(fpath_model, dpath_result, idict, cfg):
+    print(f"Predictions to be saved in {str(dpath_result)}")
+    datasetinfo = idict.dataset
+
+    device = torch.device(cfg.TEST.DEVICE)
+
+    score_threshold = idict.score_threshold
+    tile_expand = datasetinfo.tile_expand  # [pixels] How much overlap the sub-images (patches) have on each side
+    use_batched_nms = False  # If true, use non-maximum suppression independently per class
+
+    # TODO: Consider alternative to copy-pasting these values to the config
+    cfg.DATASET.CLASSES_SUBTASKS = datasetinfo.classes_subtasks
+    cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = datasetinfo.ignore_id_for_each_sub_task
+    cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES = datasetinfo.multitask_category_id_names
+    cfg.DATASET.CLASSES = datasetinfo.classes
+
+    # Parse the CLASSES_SUBTASKS strings found in cfg
+    class_subtask_names = [subtask_str.split(':')[0] for subtask_str in cfg.DATASET.CLASSES_SUBTASKS]
+    class_subtask_name_to_classes = {subtask_str.split(':')[0]: subtask_str.split(':')[1].split(',') for subtask_str in cfg.DATASET.CLASSES_SUBTASKS}
+    n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
+
+    # %% MODEL
+    # Create a new model with the extended, multi-task-handling RoiHeads
+    model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(weights='DEFAULT', trainable_backbone_layers=5, min_size=224, max_size=224)  # Note that min_size/max_size will be overwritten
+    model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, len(cfg.DATASET.CLASSES)+1)
+    old_head = model.roi_heads
+    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=2000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, use_batched_nms=use_batched_nms)
+    # .. and then load its state from file
+    state_dict, meta, model_cfg = util_io.load_model(fpath_model, map_location=device)
+    model.load_state_dict(state_dict)
+    model.to(device)
+    model.eval()
+
+    # Create the coco dict later to be exported
+    coco = {
+        'images': [],
+        'annotations': [],
+        'categories': [
+            {"supercategory": "objekt", "id": i+1, "name": str(cfg.DATASET.CLASSES[i])} for i in range(len(cfg.DATASET.CLASSES))],
+        "info": {"description": f"Predicted using {fpath_model}", "date_created": str(time.strftime("%Y%m%d_%H%M%S"))}
+    }
+    # .. add the sub-categories, e.g. categories_activity etc., based on that found in the cfg
+    for subtask_name in class_subtask_names:
+        subtask_classes = class_subtask_name_to_classes[subtask_name]
+        coco[subtask_name] = [{"id": i, "name": str(subtask_classes[i])} for i in range(len(subtask_classes))]
+
+    fn_coco = datasetinfo.test.fpaths_coco[0]
+    im_dir = datasetinfo.test.dpaths_img[0]
+
+    with open(fn_coco, 'r') as f:
+        coco_input = json.load(f)
+
+    list_of_image_fns = [im['file_name'] for im in coco_input['images']]
+
+    cnt = 0
+    time_inference = 0.01
+    tic = time.time()
+    image_id = 0
+    ann_id = 0
+    # Loop through every (sub) image and process it in turn
+    for fn in list_of_image_fns:
+        image_id += 1
+        fn_full = os.path.join(im_dir, fn)
+        tmp_eta = (time.time() - tic) / image_id * len(list_of_image_fns) - (time.time() - tic)
+        print(f' eta {(tmp_eta/60):.1f} minutes | image_id {image_id:03d} / {len(list_of_image_fns)} | {fn}')
+        tic_infer = time.time()
+        img = cv2.cvtColor(cv2.imread(fn_full), cv2.COLOR_BGR2RGB)
+
+        coco['images'].append({"id": image_id, "width": img.shape[1], "height": img.shape[0], "file_name": fn})
+
+        # print(f'patch size as seen by the model: {img.shape[0:2]}')
+        model.transform.fixed_size = img.shape[0:2]  # Ensure that the internals of the model do not alter the image size
+        outputs = predict_per_img(model, img, device, input_image_size=img.shape[0:2])
+        time_inference += time.time() - tic_infer
+
+        for output in outputs:
+            ids = output['scores'] > score_threshold
+            if torch.any(ids):
+                boxes = output["boxes"][ids].cpu().numpy()  # x1y1x2y2
+                labels = output['labels'][ids].tolist()
+                scores = output['scores'][ids].tolist()
+
+                if 'scores_subtasks' in output:
+                    scores_subtasks = output['scores_subtasks'][ids].clone().detach()
+                else:
+                    scores_subtasks = torch.zeros([len(labels), 0])
+
+                for box, label, score, subtask_scores in zip(boxes, labels, scores, scores_subtasks):
+                    # Filter boxes having a center point outside the [non-overlapping, central] tile
+                    c_center = (box[0] + box[2]) / 2
+                    r_center = (box[1] + box[3]) / 2
+                    if not (tile_expand < r_center < img.shape[0]-tile_expand) or not (tile_expand < c_center < img.shape[1]-tile_expand):
+                        continue
+                    ann_id += 1
+                    ann = {
+                        'id': ann_id,
+                        'bbox': [float(v) for v in [box[0], box[1], box[2] - box[0], box[3] - box[1]]],
+                        'category_id': label,
+                        'image_id': image_id,
+                        'score': score
+                    }
+                    # Add the labels and scores of possible sub-tasks
+                    labels_sub_pred = [torch.argmax(scores).item() for scores in torch.split(subtask_scores, n_classes_per_sub_task)]
+                    scores_sub_pred = [torch.max(scores).item() for scores in torch.split(subtask_scores, n_classes_per_sub_task)]
+                    for ii in range(len(labels_sub_pred)):
+                        ann[cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES[ii]] = int(labels_sub_pred[ii])
+                        ann[f'score_{cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES[ii]}'] = float(scores_sub_pred[ii])
+                    coco['annotations'].append(ann)
+
+        cnt += 1
+
+    time_lapse = time.time() - tic
+    print('Total time | {} images in {:.2f} seconds --> [{:.2f} FPS]'.format(cnt, time_lapse, cnt / time_lapse))
+    print('Inference-time | {:.2f} seconds --> [{:.2f} FPS]'.format(time_inference, cnt / time_inference))
+
+    # Write (multi-task) coco to file
+    if n_classes_per_sub_task:
+        fn_coco = dpath_result / 'mscoco_pred_MULTITASK.json'
+    else:
+        fn_coco = dpath_result / 'mscoco_pred.json'
+    with open(fn_coco, "w") as outfile:
+        outfile.write(json.dumps(coco, indent=4))
+    print(f' Wrote {fn_coco}')
+
+    # Now, if we have a proper ground truth, use it to evaluate the model's output
+    # NOTE: Slightly messily handled for now; if we at all should have such functionality here..
+
+    assert all([coco[c] == coco_input[c] for c in coco.keys() if 'categories' in c]), 'Output and GT coco dicts must have identical (sub) categories'
+
+    # Prepare the annotations for running COCOeval and the custom get_accuracy_per_subtask function
+    multitask_category_id_names = cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES
+    for ann in coco['annotations']:
+        ann['iscrowd'] = 0
+        ann['area'] = np.prod(ann['bbox'][2:4])
+        ann['subtasks_labels'] = [ann[multitask_category_id_names[i]] for i in range(len(multitask_category_id_names))]
+    coco_input_border_filtered = copy.deepcopy(coco_input)
+    coco_input_border_filtered['annotations'] = []
+    for ann in coco_input['annotations']:
+        ann['iscrowd'] = 0
+        ann['area'] = np.prod(ann['bbox'][2:4])
+        ann['subtasks_labels'] = [ann[multitask_category_id_names[i]] for i in range(len(multitask_category_id_names))]
+        c_center = ann['bbox'][0] + ann['bbox'][2]/2
+        r_center = ann['bbox'][1] + ann['bbox'][3] / 2
+        if not (tile_expand < r_center < img.shape[0] - tile_expand) or not (tile_expand < c_center < img.shape[1] - tile_expand):  # Note that we have ignored border-predictions
+            continue
+        coco_input_border_filtered['annotations'].append(ann)
+    coco_gt = COCO()
+    coco_gt.dataset = coco_input_border_filtered
+    coco_gt.createIndex()
+    coco_dt = COCO()
+    coco_dt.dataset = coco
+    coco_dt.createIndex()
+
+    # Run COCOeval and store results
+    eval = COCOeval(coco_gt, coco_dt, iouType='bbox')
+    eval.evaluate()
+    eval.accumulate()#-> E.eval
+    eval.summarize()
+    results_string = f'Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = {eval.stats[0]}\n'
+    results_string += f'Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = {eval.stats[1]}\n'
+
+    # Run our custom get_accuracy_per_subtask function and store results
+    accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(coco, coco_input_border_filtered, n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK)
+    results_string += f'accuracy_per_subtask: {accuracy_per_subtask}, n_subs_correct: {n_subs_correct}, n_subs_incorrect: {n_subs_incorrect}, n_subs_ignore: {n_subs_ignore}\n'
+
+    # Now, ignore the different classes when running COCOEval; simply report on whether detecting the object or not
+    for annotation in coco['annotations']:
+        annotation['category_id'] = 1
+    coco['categories'] = [coco['categories'][0]]
+    for annotation in coco_input_border_filtered['annotations']:
+        annotation['category_id'] = 1
+    coco_input_border_filtered['categories'] = [coco_input_border_filtered['categories'][0]]
+    coco_gt.dataset = coco_input_border_filtered
+    coco_gt.createIndex()
+    coco_dt.dataset = coco
+    coco_dt.createIndex()
+    eval_single_class = COCOeval(coco_gt, coco_dt, iouType='bbox')
+    eval_single_class.evaluate()
+    eval_single_class.accumulate()#-> E.eval
+    eval_single_class.summarize()
+    results_string += f'SINGLECLASS | Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = {eval_single_class.stats[0]}\n'
+    results_string += f'SINGLECLASS | Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = {eval_single_class.stats[1]}\n'
+
+    fn_results_string = dpath_result / 'summary_test_eval_results.txt'
+    with open(fn_results_string, "w") as text_file:
+        text_file.write(results_string)
+    print(f' Wrote {fn_results_string}')
+
+
+
+@click.command()
+@click.argument("input", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+@click.option("--config", "-c", default=None, multiple=True,
+              type=click.Path(dir_okay=False))
+@click.option("--model-id", "-m", help="Unique name for output model")
+def cli(input, output, config, model_id):
+    cfg = get_cfg_defaults()
+
+    for c in config:
+        cfg.merge_from_file(c)
+
+    with open(input[0]) as fid:
+        idict = CN.load_cfg(fid)
+    for ifile in input[1:]:
+        idict.merge_from_file(ifile)
+
+    if model_id is None:
+        model_id = idict.get("model", CN()).get("id")
+    assert model_id is not None, "'model_id' is required"
+
+    ts = datetime.now().strftime("%Y-%m-%d-%H%M")
+    dpath_model = util_io.import_model(model_id, cfg)
+    dpath_result = Path(cfg.DPATH_RESULTS) / model_id / ts
+    dpath_result.mkdir(parents=True, exist_ok=False)
+
+    test_model(dpath_model, dpath_result, idict, cfg)
+
+    idict.dpath_results = str(dpath_result)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(idict.dump())
+

@@ -2,75 +2,85 @@
 '''
 The default parameters for using the detection pipeline.
 All parameters are defined here. Do not change or delete them unless you know what you are doing.
-To usage, create/edit a separate .yaml file, which is a subset of the items listed in this file.
+Usage: create/edit a separate .yaml file, which is a subset of the items listed in this file.
 '''
 from yacs.config import CfgNode as CN
 
 _C = CN()
 
+# Temporary directory for files with livespan less than script
+_C.DPATH_TMP = "/tmp"
+# Directory for files with livespan equal to process chain
+_C.DPATH_WORK = "/work"
+# Directory for DL model parameters
+_C.DPATH_MODELS = "/models"
+# Directory for final results
+_C.DPATH_RESULTS = "/results"
+# Directory for pretrained models
+_C.DPATH_PRETRAINED = "/nr/samba/jo/pro/SeaBee/pretrained_models/detection/"
+
+_C.NUM_WORKERS = 4
+
 # %% DATASET
 _C.DATASET = CN()
+_C.DATASET.PIXEL_SIZE = [0.005, 0.005]  # [m]  The model will operate with images having this spatial resolution
 _C.DATASET.TRAIN = CN()
-_C.DATASET.TRAIN.DPATHS_IMG = ["/home/yil/Data/seabee/20201013_nina/ORG/"]
-_C.DATASET.TRAIN.FPATHS_COCO = ["/home/yil/Data/seabee/20201013_nina/COCO/coco_remapped.json"]
+_C.DATASET.TRAIN.DPATHS_IMG = ["/place/holder/"]
+_C.DATASET.TRAIN.FPATHS_COCO = ["/place/holder/train.json"]
+_C.DATASET.TRAIN.N_REPETITIONS = None  # If not none, one can put an integer repetition factor for each coco file
 _C.DATASET.VAL = CN()
-_C.DATASET.VAL.DPATHS_IMG = ["/home/yil/Data/seabee/20201013_nina/ORG/"]
-_C.DATASET.VAL.FPATHS_COCO = ["/home/yil/Data/seabee/20201013_nina/COCO/coco_remapped.json"]
+_C.DATASET.VAL.DPATHS_IMG = ["/place/holder/"]
+_C.DATASET.VAL.FPATHS_COCO = ["/place/holder/val.json"]  # Set to None to skip validation altogether
+_C.DATASET.VAL.PORTION_OF_TRAINSET = -1.0  # If > 0, ignore DPATHS_IMG and FPATHS_COCO and strip off this much of the training set
 _C.DATASET.TEST = CN()
-_C.DATASET.TEST.DPATHS_IMG = ["/home/yil/Data/seabee/20201013_nina/ORG/"]
-_C.DATASET.TEST.FPATHS_COCO = ["/home/yil/Data/seabee/20201013_nina/COCO/coco_remapped.json"]
+_C.DATASET.TEST.DPATHS_IMG = ["/place/holder/"]
+_C.DATASET.TEST.FPATHS_COCO = ["/place/holder/test.json"]
 
-_C.DPATH_SAVE = "/home/yil/Data/seabee/20201013_nina/output/"#main output folder. A subsolder will be created for each experiment using timestamp under this path
-_C.DATASET.CLASSES = ["place_holder"] # catId needs to start from 1
+# TODO/XXX: Move to other config?  Nah, keep for now.
+_C.DATASET.CLASSES = ["place_holder"]
+_C.DATASET.CLASSES_SUBTASKS = []  # A list of strings, one for each subtask, e.g. categories_age:0,1,2,3,5,6. The names and order must match exactly that of the input multitask coco file!
+_C.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = None  # Put the class/category id for tasks that should not be added to the overall loss
+_C.DATASET.MULTITASK_CATEGORY_ID_NAMES = None  # A list of names specifying the additional tasks as specified in the multitask coco file, e.g. ['category_sub1_id', 'category_sub2_id, ..] | Note: Use same order as in CLASSES_SUBTASKS.
 
-_C.NUM_WORKERS = 2
-_C.PRINT_FREQ = 0.25 # e.g. print loss every (0.25*1000 (if 1000 iters per epoch)=250) iters
+# # %% MODEL
+_C.INITIAL_MODEL = 'None'  # A file containing the model one should use as a starting point
 
-# %% MODEL
-_C.MODEL = CN()
-_C.MODEL.NAME = "FasterRCNN"
-_C.MODEL.BACKBONE = "resnet50"
-_C.MODEL.PRETRAINED = True # pretrained on ImageNet
+# %% EDA
+# _C.EDA = CN()  # Currently not in use
 
 # %% TRAIN
+# Augumentation is specified in the train.py. It's recommended to check out https://albumentations.ai/docs/getting_started/transforms_and_targets/ for available choices.
 _C.TRAIN = CN()
-_C.TRAIN.DEVICE = "cuda:0"# if torch.cuda.is_available() else "cpu"
+_C.TRAIN.DEVICE = "cuda:0"  # Currently only single GPU supported
 _C.TRAIN.SEEDS = 1
-_C.TRAIN.PRE_NORM = False# model does it internally
-_C.TRAIN.AUG = True # False
-_C.TRAIN.SIZE = [960, 960]# h, w
-_C.TRAIN.N_SAMPLES = 1000# samples per epoch
-_C.TRAIN.BS = 8 # batchsize
-_C.TRAIN.MAX_EPOCH = 8
-_C.TRAIN.OPT = "SGD"# ADAMW, SGD_nesterov
-_C.TRAIN.MOMENTUM = 0.9 # optimizer
-_C.TRAIN.WEIGHT_DECAY = 1e-4# optimizer
-_C.TRAIN.LR = 0.002
-_C.TRAIN.LR_MIN = 2e-6
-_C.TRAIN.LR_SCHEDULER = "lambda"#"MultiplicativeLR"#"CyclicLR"#"lambda"#cosineannealinglr, StepLR
-_C.TRAIN.SAVE_FREQ = 0.4 #e.g. saves the model every 0.4*1000 (1000 iters per epoch) = 400 iterations
+_C.TRAIN.SIZE = [896, 896]  # [h,w]
+_C.TRAIN.BATCH_SIZE = 3
+_C.TRAIN.MAX_EPOCH = 100
+_C.TRAIN.OPT = "SGD"  # ADAMW or SGD
+_C.TRAIN.MOMENTUM = 0.9  # optimizer
+_C.TRAIN.WEIGHT_DECAY = 1e-4  # optimizer
+_C.TRAIN.LR = 0.0025
+_C.TRAIN.LR_MIN = 1e-7  # LR will be kept above this level
+_C.TRAIN.GAMMA = 0.1  # For use in StepLR scheduler; the scaling of lr that happens every STEPS step
+_C.TRAIN.STEPS = 40  # [epochs] For use in StepLR scheduler
+_C.TRAIN.SKIP_EMPTY = False  # Skip images without annotation
+_C.TRAIN.LR_SCHEDULER = "StepLR"  # "cyclic", "lambda", "multi","steplr", "cosine"
+_C.TRAIN.SAVE_FREQ = 10  # [epoch] Save every n-th epoch
 
 # %% VAL
 _C.VAL = CN()
-_C.VAL.PRE_NORM = False
-_C.VAL.AUG = True # False
-_C.VAL.SIZE = [960, 960]
-_C.VAL.STRIDE = 400
-_C.VAL.N_SAMPLES = 100
-_C.VAL.BS = 8
-_C.VAL.THRSH = 0.2
-_C.VAL.N_FREQ = 1 # use 1 if every epoch, >1 if large epochs
+_C.VAL.SIZE = [-1, -1]  # Currently not in use; simply uses that specified under TRAIN
+_C.VAL.BATCH_SIZE = 1
+_C.VAL.N_FREQ = 1  # Controls evaluation per N epoch, if 0, no evaluation is done; 1 for every epoch
+_C.VAL.N_REP_EPOCHS = 10  # Do repeat the val set this number of times before reporting aggregated metrics [cf. cropping during validation]
+_C.VAL.SKIP_EMPTY = False  # Whether to skip images without annotation
 
 # %% TEST
 _C.TEST = CN()
-_C.TEST.PRE_NORM = False
-_C.TEST.AUG = False
-_C.TEST.SIZE = [960, 960]
-_C.TEST.STRIDE = 400
-_C.TEST.N_SAMPLES = 200
-_C.TEST.BS = 8
-_C.TEST.THRSH = 0.2
-
+_C.TEST.DEVICE = "cuda:1"
+# _C.TEST.SIZE = [-1, -1]  # NOT IN USE: Uses full sub-images during inference
+# _C.TEST.BATCH_SIZE = 1  # NOT IN USE: Handled interiorly by inference algorithm
+# _C.TEST.THRSH = 0.25  # NOT IN USE: Set using user-input config
 
 def get_cfg_defaults():
     return _C.clone()

@@ -1,0 +1,131 @@
+import rasterio
+from pathlib import Path
+from nrseabee.seg_defaults import get_cfg_defaults
+from yacs.config import CfgNode as CN
+import click
+import json
+import pandas as pd
+import geopandas as gpd
+from shapely.geometry import box
+
+def georeference_output(dpath_result, idict, cfg):
+
+    fn_input = dpath_result / "mscoco_pred_MULTITASK.json"  # Note: Fixed coco input filename
+
+    images_pth = Path(idict.dataset.root) / "images"
+
+    crs_images = idict.dataset.images.crs  # Assumes all images share this crs
+    crs_annotations = idict.dataset.annotations.crs  # The crs used in the annotations
+
+    column_main_class = idict.dataset.annotations.column_main_class
+    columns_subtasks = idict.dataset.annotations.columns_subtasks
+
+    # Get a mapping from the patch-filenames to the original (.tif) filenames
+    fn_patch_to_org_filename = {a[0]: a[1] for a in [a.split('::::') for a in idict.dataset.fn_patch_to_org_filename]}
+
+    # Specify output filenames; for now, use fixed out.csv and out.gpkg
+    fn_out_csv = dpath_result / "out.csv"
+    fn_out_gpkg = dpath_result / "out.gpkg"
+
+    # Load the JSON file
+    with open(fn_input, 'r') as f:
+        data = json.load(f)
+
+    # Create 'id' to name mappings
+    im_id_to_fn = {im['id']: im['file_name'] for im in data['images']}
+    cat_id_to_name = {cat['id']: cat['name'] for cat in data['categories']}
+    coco_ids_to_name = {}
+    for c in [subtask.split(':')[0] for subtask in idict.dataset.classes_subtasks]:
+        coco_ids_to_name[c] = {cat['id']: cat['name'] for cat in data[c]}
+
+    df = None  # Will contain the combined dataframe for all the image files
+
+    # Loop through each of the images (jpg patches), and process them in turn
+    for im in data['images']:
+        # Read the geo-transform from the accompanying json file
+        with open(images_pth / im['file_name'].replace('.jpg', '_geotransform.json'), 'r') as f:
+            geotransform = rasterio.transform.Affine(*json.loads(f.read()))
+
+        # Create a panda dataframe from the annotations matching the given image
+        df_tmp = pd.DataFrame([ann for ann in data['annotations'] if ann['image_id'] == im['id']])
+
+        if len(df_tmp) == 0:
+            continue
+
+        # Create a polygon geometry for each annotation using the bounding box coordinates and the file's geo-transform
+        def create_polygon(row):
+            x1, y1, w, h = row['bbox']
+            x2 = x1 + w
+            y2 = y1 + h
+            minx, miny = rasterio.transform.xy(geotransform, y1, x1)
+            maxx, maxy = rasterio.transform.xy(geotransform, y2, x2)
+            return box(minx, miny, maxx, maxy)
+
+        df_tmp['geometry'] = df_tmp.apply(create_polygon, axis=1)
+
+        if df is None:
+            df = df_tmp
+        else:
+            df = pd.concat([df, df_tmp], axis=0)
+
+    # Convert "plain" panda frame to geo-panda, and set crs
+    gdf = gpd.GeoDataFrame(df, geometry='geometry', crs=crs_images)
+    gdf = gdf.to_crs(crs_annotations)
+
+    # Store the category "name" (NINA-provided code), and remove the coco-category ids from the table
+    gdf[column_main_class] = gdf['category_id'].apply(lambda x: cat_id_to_name[x])
+    gdf = gdf.drop(f'category_id', axis=1)
+    for c in columns_subtasks:
+        gdf[c] = gdf[f'category_{c}_id'].apply(lambda x: coco_ids_to_name[f'categories_{c}'][x])
+    for c in columns_subtasks:
+        gdf = gdf.drop(f'category_{c}_id', axis=1)
+
+    # Remove the '_id' from the score variable names
+    for c in columns_subtasks:
+        gdf = gdf.rename(columns={f'score_category_{c}_id': f'score_{c}'})
+
+    # Rename the main 'score' -> 'e.g. score_species'
+    gdf = gdf.rename(columns={f'score': f'score_{column_main_class}'})
+
+    # Replace image_id with image_filename, and map from patch-filename to the original (.tif) filename
+    gdf['image_filename'] = gdf['image_id'].apply(lambda x: fn_patch_to_org_filename[im_id_to_fn[x]])
+    gdf = gdf.drop('image_id', axis=1)
+
+    # Drop the original (possibly resampled) bbox coordinates, as well as the id
+    gdf = gdf.drop('bbox', axis=1)
+    gdf = gdf.drop('id', axis=1)
+
+    # Store the data-frame in both csv and geo-package format
+    gdf.to_csv(fn_out_csv, index=True, sep=';')
+    gdf.to_file(fn_out_gpkg, driver='GPKG')
+    print(f'wrote {fn_out_csv} and {fn_out_gpkg}')
+
+
+@click.command()
+@click.argument("input", nargs=-1)
+@click.option("--output", "-o", default=None,
+              help="Filename to write output config")
+@click.option("--config", "-c", default=None, multiple=True,
+              type=click.Path(dir_okay=False))
+@click.option("--model-id", "-m", help="Unique name for output model")
+def cli(input, output, config, model_id):
+    cfg = get_cfg_defaults()
+
+    for c in config:
+        cfg.merge_from_file(c)
+
+    with open(input[0]) as fid:
+        idict = CN.load_cfg(fid)
+    for ifile in input[1:]:
+        idict.merge_from_file(ifile)
+
+    if model_id is None:
+        model_id = idict.get("model", CN()).get("id")
+    assert model_id is not None, "'model_id' is required"
+
+    georeference_output(Path(idict.dpath_results), idict, cfg)
+
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(idict.dump())
+

@@ -54,6 +54,31 @@ nrseabee_seg_test -c config.yaml -o test.yaml preproc.yaml
 nrseabee_seg_postproc -c config.yaml -o output.yaml test.yaml
 ```
 
+## Detection
+
+TODO: Update and improve this.  For now, it is more-or-less copy-pasted from that found under Segmentation.
+
+### Train
+
+Create input definition file (input.yaml) and an optional config file (config.yaml) to override some of the configs in `det_defaults.py`. Then run:
+
+```
+nrseabee_det_preproc -c config.yaml -o preproc.yaml input.yaml
+nrseabee_det_train -c config.yaml -o train.yaml eda.yaml
+nrseabee_det_test -c config.yaml -o test.yaml train.yaml
+nrseabee_det_postproc -c config.yaml -o output.yaml test.yaml
+```
+
+### Production
+
+Create input definition file (input.yaml) and an optional config file (config.yaml) to override some of the configs in `det_defaults.py`. Then run:
+
+```
+nrseabee_det_preproc -c config.yaml -o preproc.yaml input.yaml
+nrseabee_det_test -c config.yaml -o test.yaml preproc.yaml
+nrseabee_det_postproc -c config.yaml -o output.yaml test.yaml
+```
+
 ## Docker
 
 Use docker/docker_build.sh to build the software as a docker image.

@@ -1,0 +1,24 @@
+mode: train
+task: detection
+score_threshold: 0.1  # For use in test mode only
+model:
+    id: bigger_buffalo
+    pretrained: none
+dataset:
+    name: 2022_nina_birds  # Currently not in use
+    root: /home/arej/samba/jodata9/pro/seabee/data/2022_nina_birds/
+    images:
+        # NOTE: Filenames extracted from the annotation csv file
+        # NOTE: Using tif's src.descriptions to extract red, green and blue channels
+        crs: "epsg:32631"
+    annotations:
+        csv: "droner_sjofugl-annoteringer20230116_MAPPED_FILENAMES.csv"
+        crs: "epsg:4326"
+        column_main_class: species
+        columns_subtasks: [activity,sex,age]
+        ignore_label_for_each_sub_task: ['0', '0', '0']
+        # NOTE/TODO: Consider if we should state the task/subtask labels explicitly so that we could more easily re-use models
+    val_filenames:  
+        # NOTE: If no validation filenames are provided, train until end and use final model
+        - Rogaland_Siriskjeret_20220518/odm_orthophoto/odm_orthophoto.original.tif
+        - Rogaland_Grannesholmen_20220518/odm_orthophoto/odm_orthophoto.original.tif
