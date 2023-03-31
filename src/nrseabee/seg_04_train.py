@@ -60,48 +60,32 @@ def random_seed(seed_value):
         torch.cuda.manual_seed(seed_value)
         torch.cuda.manual_seed_all(seed_value)
 
-def _accuracy_from_output(output, target, topk=(1,), ignore_value = 255):
-    '''
-    Computes the accuracy over the k top predictions for the specified values of k,
-    '''
-    mask_valid = target != ignore_value
-    with torch.no_grad():
-        maxk = max(topk)
-        # total_pixel = target.size(1)*target.size(2)
-        total_pixel = mask_valid.sum()
+def _accuracy_from_output(pred, targets):
+    mask_valid = (targets != 255).cpu().numpy()
+    pred_valid = pred[mask_valid]
+    gt_valid = targets.cpu().numpy()[mask_valid]
 
-        _, pred = output.topk(maxk, 1, True, True) # -> tensor (bs,len(topk),256,256)
-        correct=pred.eq(target.unsqueeze(1).expand_as(pred))# (bs, len(topk), 256, 256)
-        res = []
-        for k in range(len(topk)):
-            correct_k = correct[:,k,:,:].flatten().int()[mask_valid.flatten()].sum() # for all batches
-            res.append(correct_k.float().div(total_pixel))
-        return res
+    total_pixel = mask_valid.sum()
+    intersection = pred_valid == gt_valid
+    oAcc = (intersection.sum() / total_pixel) * 100
 
-def compute_iou(pred, gt, bins_hist, toNaN=True, ignore_value = 255):
-    '''
-    gt: uint8
-    Assumes no empty class, inaccurate iou=0 for empty class
-    '''
-    pred = np.asarray(pred[gt != ignore_value]).copy()
-    gt = np.asarray(gt[gt != ignore_value]).copy()
+    return oAcc
 
-    # Compute area intersection:
-    intersection = pred[pred == gt]
-    area_intersection = np.histogram(intersection, bins=bins_hist)[0]
+def compute_iou(pred, targets, bins_hist):
+    mask_valid = (targets != 255).cpu().numpy()
+    pred_valid = pred[mask_valid]
+    gt_valid = targets.cpu().numpy()[mask_valid]
 
-    # Compute area union:
-    area_pred = np.histogram(pred, bins=bins_hist)[0]
-    area_lab = np.histogram(gt, bins=bins_hist)[0]
-    area_union = area_pred + area_lab - area_intersection
+    intersection = pred_valid[pred_valid == gt_valid]
+    n_tp_i = np.histogram(intersection, bins=bins_hist)[0]
+    n_t_i = np.histogram(gt_valid, bins=bins_hist)[0]
+    n_p_i = np.histogram(pred_valid, bins=bins_hist)[0]
+    n_union_i = (n_t_i + n_p_i - n_tp_i).astype(int)
 
-    iou = area_intersection / (area_union+1e-10)
+    iu_i = np.divide(n_tp_i, n_union_i, out=np.zeros_like(n_tp_i).astype(float), where=n_union_i!=0)*100
+    mIU = float(iu_i.sum()/len(n_t_i))
 
-    if toNaN:
-        hist =np.histogram(gt.ravel(), bins=bins_hist)[0]
-        iou[hist==0]=np.nan
-
-    return iou
+    return mIU
 
 def adjust_lr_one_epoch(optimizer, cur_iter, opt, max_iter):
     lr = opt.LR * ((1. - float(cur_iter) / max_iter) ** opt.LR_DECAY)
@@ -134,8 +118,9 @@ def train_one_epoch(train_loader, model, criterion, optimizer, lr_scheduler, dev
         loss = criterion(outputs, targets)
         avg_train_loss.update(loss.item())
         # compute & record accuracy
-        acc1 = _accuracy_from_output(outputs, targets, topk=(1,))
-        avg_acc.update(acc1[0])# print(avg_acc)
+        pred = outputs.data.max(1)[1].cpu().numpy()
+        acc1 = _accuracy_from_output(pred, targets)
+        avg_acc.update(acc1)
 
         # compute gradient and optimizer step
         optimizer.zero_grad()
@@ -163,15 +148,14 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
             loss = criterion(outputs, targets)
             avg_val_loss.update(loss.item())
 
+            pred = outputs.data.max(1)[1].cpu().numpy()
             # compute & record accuracy
-            acc1 = _accuracy_from_output(outputs, targets, topk=(1,))
-            avg_acc.update(acc1[0])
+            acc1 = _accuracy_from_output(pred, targets)
+            avg_acc.update(acc1)
 
             # compute & record miou
-            gt = targets.data.squeeze(0).cpu().numpy()
-            pred = outputs.data.max(1)[1].squeeze(1).squeeze(0).cpu().numpy()
-            iou = compute_iou(pred, gt, bins_hist, toNaN=True)
-            avg_iou.update(np.nanmean(iou))
+            mIU = compute_iou(pred, targets, bins_hist)
+            avg_iou.update(mIU)
 
             if i % print_freq == 0:
                 progress.display(i)
@@ -185,7 +169,7 @@ def load_model(idict, cfg):
     n_classes = len(idict.dataset.classes)
     backbone = cfg.MODEL.BACKBONE
     pretrained_local = cfg.MODEL.PRETRAINED
-    dpath_pretrained = Path(cfg.DPATH_PRETRAINED)
+    dpath_pretrained = Path(cfg.DPATH_PRETRAINED) if cfg.DPATH_PRETRAINED else False
 
     if model_name == "unet":
         from nrseabee.model.model_UNET import ResUNET
@@ -196,9 +180,6 @@ def load_model(idict, cfg):
     elif model_name == "ddcm":
         from nrseabee.model.model_DDCM import DDCM_R50_Seabee
         model = DDCM_R50_Seabee(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
-    # elif model_name == "scg_unet":
-        # from model.model_SCG_UNET import SCG_UNET
-        # model = SCG_UNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
     else:
         raise ValueError(f"{model_name} is not supported")
 
@@ -217,13 +198,12 @@ def load_model(idict, cfg):
     return model
 
 
-
 # %% MAIN
 def train_model(dpath_output, idict, cfg):
     datasetinfo = idict.dataset
     random_seed(cfg.TRAIN.SEEDS)
     device = torch.device(cfg.TRAIN.DEVICE)
-    bins_hist = np.arange(len(cfg.DATASET.CLASSES)+1)
+    bins_hist = np.arange(len(datasetinfo["classes"])+1)
 
     # %% AUG
     aug_train = A.Compose([

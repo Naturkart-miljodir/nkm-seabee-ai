@@ -15,7 +15,7 @@ _C.DPATH_SAVE = "/output"
 _C.DPATH_TMP = "/tmp"
 # Directory for files with livespan equal to process chain
 _C.DPATH_WORK = "/work"
-# Directory for DL model parameters
+# Directory for DL model parameters 
 _C.DPATH_MODELS = "/models"
 # Directory for final results
 _C.DPATH_RESULTS = "/results"
@@ -27,9 +27,7 @@ _C.NUM_WORKERS = 2
 # %% DATASET
 _C.DATASET = CN()
 _C.DATASET.CLASSES = []
-_C.DATASET.COLORS = [] # check out matplotlib for alternative colors
 _C.DATASET.KEYS = [_ for _ in range(len(_C.DATASET.CLASSES))]
-assert len(_C.DATASET.CLASSES) == len(_C.DATASET.COLORS), "Length of labels, keys and colors are not the same"
 _C.DATASET.IGNORE_INDEX = 255
 _C.DATASET.NAME = None
 
