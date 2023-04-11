@@ -128,6 +128,13 @@ def pre_process(idict, cfg):
     else:
         odict = pre_process_no_annotation(idict, cfg)
 
+    if odict["dataset"]["n_bands"] == 5:
+        odict["dataset"]["bands"] = [3,4,5,2,1]
+    elif odict["dataset"]["n_bands"] == 3:
+        odict["dataset"]["bands"] = [1,2,3]
+    else:
+        raise ValueError("The number of bands is not 5(MSI) or 3(RGB) -> Not supported!")
+
     return odict
 
 

@@ -8,11 +8,12 @@ import numpy as np
 import pandas as pd
 import rasterio
 from PIL import Image
+Image.MAX_IMAGE_PIXELS = 1073741824
 from tabulate import tabulate
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import show_ImgAndGt, plot_stacked_hist
+from nrseabee.utils.util_seg import plot_stacked_hist
 
 
 # %% FUNC
@@ -35,10 +36,12 @@ def read_pngGT_as_uint(fpath: Union[str, Path]) -> np.ndarray:
 def perform_and_save_EDA(
         dataset: CN,
         bins: np.ndarray,
-        classes: list
+        classes: list,
+        ignore_index: 255
 ) -> pd.DataFrame:
     dictIm = {}
 
+    hists = []
     for img_id, img_info in dataset.images.items():
         fpath_img = img_info.image_path
         fpath_gt = img_info.annotation_path
@@ -50,37 +53,32 @@ def perform_and_save_EDA(
         print(f"checking: {bnameIm}")
 
         img = read_tiff_with_rasterio(fpath_img, bands=None)
-        mean, std = img.mean(axis=(0, 1)), img.std(axis=(0, 1))
 
         gt = read_pngGT_as_uint(fpath_gt)
+        assert (gt != ignore_index).any(), str(bnameIm) + " has only ignore_values! ABORT! Remove bad subarea!"
         hist = np.histogram(gt.ravel(), bins=bins, density=False)[0]
         hist_perc = np.round(hist / hist.sum() * 100, 2)
+        hists.append(hist)
 
-        dictIm.setdefault(bnameIm, {"shape": img.shape, "mean": np.round(mean, 0).tolist(), "std": np.round(std, 0).tolist()})
+        dictIm.setdefault(bnameIm, {"shape": img.shape})
         dictIm[bnameIm].update(dict(zip(classes, hist)))
         dictIm[bnameIm].update(dict(zip([c + "(%)" for c in classes], hist_perc)))
 
     dfEDA = pd.DataFrame.from_dict(dictIm, orient="index")
-    return dfEDA
+    return dfEDA, hists
 
 
 def eda(dataset, cfg):
-    dpath_save = Path(cfg.DPATH_WORK) / "eda"
-    dpath_save.mkdir(exist_ok=True)
+    dpath_eda = Path(cfg.DPATH_WORK) / "eda"
+    dpath_eda.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
-    if cfg.EDA.SHOW_RANDOM:
-        k = random.choice(range(len(fpaths_img)))
-        img = read_tiff_with_rasterio(fpaths_img[k], bands=cfg.DATASET.BANDS)
-        gt = read_pngGT_as_uint(fpaths_gt[k])
-        text = f"{fpaths_img[k].name}"
-        show_ImgAndGt(img, gt, bins, opt, text)
-
+    ignore_index = cfg.DATASET.IGNORE_INDEX
     print("performing EDA...")
-    dfEDA = perform_and_save_EDA(dataset, bins, dataset.classes)
+    dfEDA, hists = perform_and_save_EDA(dataset, bins, dataset.classes, ignore_index)
 
-    if cfg.EDA.PLOT_HISTS:
-        plot_stacked_hist(hists, dfEDA.index.tolist(), dataset.classes)
+    fpath_hist = dpath_eda / "stacked_hist.png"
+    plot_stacked_hist(fpath_hist, hists, dfEDA.index.tolist(), dataset.classes)
 
     # without IGNORE class
     df_tmp = dfEDA.loc[:, dataset.classes]
@@ -115,20 +113,13 @@ def eda(dataset, cfg):
         if a < b * 0.1:
             print(f"Warning: class {k} is {a:.2f}% in Train, but {b:.2f}% in Test!!")
 
-    fpath_csv = dpath_save / "summary.csv"
+    fpath_csv = dpath_eda / "summary.csv"
     dfEDA.to_csv(fpath_csv)
     print(tabulate(dfEDA, headers="keys", tablefmt="psql"))
     print(f"Report is written to: {fpath_csv}")
 
 
-# %% MAIN
-def main(cfg):
-    cfg = get_cfg_defaults()
-    cfg.merge_from_file(args.config)
-    cfg.freeze()
-    eda(cfg)
-
-
+# %% CLI
 @click.command()
 @click.argument("input", nargs=-1,
                 type=click.Path(exists=True, dir_okay=False))
@@ -137,16 +128,10 @@ def main(cfg):
               help="Filename to write output")
 @click.option("--config", "-c", default=None, multiple=True,
               type=click.Path(dir_okay=False))
-@click.option("--show-random", type=bool, default=None, is_flag=True)
-@click.option("--plot-hists", type=bool, default=None, is_flag=True)
-def cli(input, output, config, show_random, plot_hists):
+def cli(input, output, config):
     cfg = get_cfg_defaults()
     for c in config:
         cfg.merge_from_file(c)
-    if show_random is not None:
-        cfg.EDA.SHOW_RANDOM = show_random
-    if plot_hists is not None:
-        cfg.EDA.PLOT_HISTS = plot_hists
 
     with open(input[0]) as fid:
         idict = CN.load_cfg(fid)
@@ -155,7 +140,6 @@ def cli(input, output, config, show_random, plot_hists):
         idict.merge_from_file(ifile)
 
     eda(idict.dataset, cfg)
-    #  print(cfg)
 
     if output is not None:
         with open(output, "w") as fid:
@@ -163,6 +147,12 @@ def cli(input, output, config, show_random, plot_hists):
 
 # %% ARGS
 if __name__ == "__main__":
+    def main(cfg):
+        cfg = get_cfg_defaults()
+        cfg.merge_from_file(args.config)
+        cfg.freeze()
+        eda(cfg)
+
     import argparse
 
     parser = argparse.ArgumentParser(description="Perform basic image and GT check and report as summary.csv.")

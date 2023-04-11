@@ -71,7 +71,6 @@ class AverageMeter(object):
 
     def __str__(self):
         fmtstr = '{name} {avg' + self.fmt + '}'
-        # fmtstr = '{name} {val' + self.fmt + '} ({avg' + self.fmt + '})'
         return fmtstr.format(**self.__dict__)
 
 class Np_AverageMeter(object):
@@ -113,39 +112,26 @@ def compute_counts(gt, pred, bins_class):
     assert gt.shape == pred.shape, "gt and pred shapes mismatch"
     intersection = pred[pred == gt]
 
-    n_t_i, _ = np.histogram(gt, bins=bins_class)# [n_classes,]
-    n_p_i, _ = np.histogram(pred, bins=bins_class)# [n_classes,]
-    n_tp_i, _ = np.histogram(intersection, bins=bins_class)#[n_classes,]
+    n_t_i = np.histogram(gt, bins=bins_class)[0]
+    n_p_i = np.histogram(pred, bins=bins_class)[0]
+    n_tp_i = np.histogram(intersection, bins=bins_class)[0]
     n_union_i = n_t_i + n_p_i - n_tp_i
 
     return n_t_i, n_tp_i, n_union_i
 
 def compute_seg_scores(n_t_i, n_tp_i, n_union_i):
     # IUs
-    iu_i = np.divide(n_tp_i, n_union_i, out=np.zeros_like(n_tp_i), where=n_union_i!=0)*100
-    # iu_i = n_tp_i / n_union_i * 100# [n_classes,]
+    iu_i = np.divide(n_tp_i, n_union_i, out=np.zeros_like(n_tp_i).astype(float), where=n_union_i!=0)*100
     # PA
     pA = float(n_tp_i.sum()/n_t_i.sum())*100
     # MA
-    tmp = np.divide(n_tp_i, n_t_i, out=np.zeros_like(n_tp_i), where=n_t_i!=0)
+    tmp = np.divide(n_tp_i, n_t_i, out=np.zeros_like(n_tp_i).astype(float), where=n_t_i!=0)
     mA = float(tmp.sum()/len(n_t_i))*100
-    # mA = float(((n_tp_i / n_t_i).sum())/len(n_t_i))*100
     # mIU
     mIU = float(iu_i.sum()/len(n_t_i))
     # fIU
     fIU = float((iu_i*(n_t_i / n_t_i.sum())).sum())
     return pA, mA, mIU, fIU
-
-def compute_accuracy(pred, gt):
-    '''
-    https://github.com/CSAILVision/semantic-segmentation-pytorch/blob/master/mit_semseg/utils.py
-    -> np.array(): len(n_classes)
-    '''
-    ""
-    valid = (gt >= 0)
-    acc_sum = valid[pred == gt].sum()# (valid * (preds == label)).sum()
-    acc = float(acc_sum) / ((gt >=0).sum() + 1e-10)
-    return acc
 
 
 # %% I/O
@@ -160,7 +146,6 @@ def save_to_csv(dict_score, fpath, precision=2):
         w.writerow(dict_score.keys())
         w.writerow(map(lambda x: (round(x, precision)), dict_score.values()))
         print(f"saved: {fpath}")
-    return None
 
 # %% PLOT
 def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):
@@ -170,21 +155,16 @@ def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):
     cmap = mcolors.ListedColormap(opt.COLORS)
     fig, ax = plt.subplots(1, 2, constrained_layout=True, figsize=figsize)
     (ax1, ax2) = ax.flatten()
-    # fig = plt.figure(figsize=(10,5))
-    # ax = fig.add_subplot(1, 2, 1)
     ax1.imshow(gt, cmap=cmap, norm=mcolors.BoundaryNorm(bins_colorbar, cmap.N))
     ax1.set_title("GT")
-    # ax = fig.add_subplot(1, 2, 2)
     handle = ax2.imshow(pred, cmap=cmap, norm=mcolors.BoundaryNorm(bins_colorbar, cmap.N))
     ax2.set_title("Pred")
     cb = plt.colorbar(handle, ax=ax2)
     cb.set_ticks(opt.KEYS)
     cb.set_ticklabels(opt.CLASSES)
     fig.suptitle(title)
-    # plt.tight_layout()
     plt.show()
     plt.close()
-    return None
 
 def show_ImgAndGt(img, gt, bins, opt, title, figsize=(10,5)):
     '''
@@ -203,9 +183,8 @@ def show_ImgAndGt(img, gt, bins, opt, title, figsize=(10,5)):
     fig.suptitle(title)
     plt.show()
     plt.close()
-    return None
 
-def plot_stacked_hist(hists, bnamesIm, classes, figsize=(10,5), width=0.5, title="Label Distribution"):
+def plot_stacked_hist(fpath, hists, bnamesIm, classes, figsize=(10,5), width=0.5, title="Label Distribution"):
     fig, ax = plt.subplots(1, 1, constrained_layout=True, figsize=figsize)
     bottom=np.zeros((hists[0].shape))
     for i,_ in enumerate(bnamesIm):
@@ -214,7 +193,6 @@ def plot_stacked_hist(hists, bnamesIm, classes, figsize=(10,5), width=0.5, title
     ax.set_ylabel("Pixels")
     ax.set_title(title)
     ax.legend()
-    plt.show()
+    plt.savefig(fpath)
     plt.close()
-    return None
 

@@ -11,7 +11,7 @@ import torch
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import show_GtAndPred, read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
+from nrseabee.utils.util_seg import read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
 from nrseabee.utils.util_io import read_tiff
 from nrseabee.utils import util_io
 
@@ -122,7 +122,7 @@ def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrain
 
 
 # %% MAIN
-def test_model(fpath_model, dpath_result, idict, cfg):
+def test_model(dpath_model, dpath_result, idict, cfg):
     print(f"Predictions to be saved in {str(dpath_result)}")
     datasetinfo = idict.dataset
 
@@ -132,9 +132,9 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
     device = torch.device(cfg.TEST.DEVICE)
-    
+
     # %% MODEL
-    state_dict, meta, model_cfg = util_io.load_model(fpath_model)
+    state_dict, meta, model_cfg = util_io.load_model(dpath_model)
     model = load_model(
         in_channels=idict.dataset.n_bands,
         n_classes=len(meta["classes"]),
@@ -144,8 +144,6 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     )
 
     model.load_state_dict(state_dict)
-    #  model.load_state_dict(torch.load(model_file))
-    # model.load_state_dict(torch.load(dpath_model / "model_best.pth"))
     model.to(device)
     model.eval()
 
@@ -166,14 +164,6 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         pred = predict_one_img_merge_mode(
             model, img, cfg.TEST, len(meta["classes"]), device)
 
-        #  if cfg.TEST.SHOW:
-        #      show_GtAndPred(
-        #          gt,
-        #          pred,
-        #          bins_colorbar,
-        #          cfg.DATASET,
-        #          title=flist_test[i])
-
         fpath_save_pred = dpath_result / f"pred_{imid}.png"
         Image.fromarray(pred.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
@@ -181,60 +171,58 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         odataset.images[imid].prediction_path = str(fpath_save_pred)
 
     # %% SCORES
-        if cfg.TEST.EVAL:
-            assert gt is not None, (
-                f"Annotation image not specified for {imid}"
-            )
-            gt = gt.astype(np.uint8)
+        assert gt is not None, (
+            f"Annotation image not specified for {imid}"
+        )
+        gt = gt.astype(np.uint8)
 
-            n_t_i, n_tp_i, n_union_i = compute_counts(
-                gt, pred, bins_class
-            )
+        n_t_i, n_tp_i, n_union_i = compute_counts(
+            gt, pred, bins_class
+        )
 
-            n_t_i_accum += n_t_i
-            n_tp_i_accum += n_tp_i
-            n_union_i_accum += n_union_i
+        n_t_i_accum += n_t_i
+        n_tp_i_accum += n_tp_i
+        n_union_i_accum += n_union_i
 
-    if cfg.TEST.EVAL:
-        pA, mA, mIU, fIU = compute_seg_scores(
-            n_t_i_accum, n_tp_i_accum, n_union_i_accum)
+    pA, mA, mIU, fIU = compute_seg_scores(
+        n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
-        dict_ACC_IU = {key: value for key, value in zip(
-            ["pA", "mA", "mIU", "fIU"], [pA, mA, mIU, fIU])}
+    dict_ACC_IU = {key: value for key, value in zip(
+        ["pA", "mA", "mIU", "fIU"], [pA, mA, mIU, fIU])}
 
-        ious = np.divide(
-            n_tp_i_accum,
-            n_union_i_accum,
-            out=np.zeros_like(n_tp_i_accum),
-            where=n_union_i_accum != 0)
-        dict_IUs = {
-            key: value for key,
-            value in zip(
-                meta["classes"],
-                ious * 100)}
+    ious = np.divide(
+        n_tp_i_accum,
+        n_union_i_accum,
+        out=np.zeros_like(n_tp_i_accum),
+        where=n_union_i_accum != 0)
+    dict_IUs = {
+        key: value for key,
+        value in zip(
+            meta["classes"],
+            ious * 100)}
 
-        accs = np.divide(
-            n_tp_i_accum,
-            n_t_i_accum,
-            out=np.zeros_like(n_tp_i_accum),
-            where=n_t_i_accum != 0)
-        dict_ACCs = {
-            key: value for key,
-            value in zip(
-                meta["classes"],
-                accs * 100)}
-        # print
-        print("***************")
-        print("Total scores:")
-        print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_ACC_IU.items()))
-        print("Class-IU:")
-        print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_IUs.items()))
-        print("Class-ACC:")
-        print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_ACCs.items()))
-        # save csv
-        save_to_csv(dict_ACC_IU, dpath_result / "score_main.csv", precision=2)
-        save_to_csv(dict_ACCs, dpath_result / "score_classAcc.csv", precision=2)
-        save_to_csv(dict_IUs, dpath_result / "score_classIU.csv", precision=2)
+    accs = np.divide(
+        n_tp_i_accum,
+        n_t_i_accum,
+        out=np.zeros_like(n_tp_i_accum),
+        where=n_t_i_accum != 0)
+    dict_ACCs = {
+        key: value for key,
+        value in zip(
+            meta["classes"],
+            accs * 100)}
+    # print
+    print("***************")
+    print("Total scores:")
+    print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_ACC_IU.items()))
+    print("Class-IU:")
+    print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_IUs.items()))
+    print("Class-ACC:")
+    print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_ACCs.items()))
+    # save csv
+    save_to_csv(dict_ACC_IU, dpath_result / "score_main.csv", precision=2)
+    save_to_csv(dict_ACCs, dpath_result / "score_classAcc.csv", precision=2)
+    save_to_csv(dict_IUs, dpath_result / "score_classIU.csv", precision=2)
     return odataset
 
 
@@ -275,3 +263,16 @@ def cli(input, output, config, model_id):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
+
+
+# cfg.merge_from_file("config_local.yaml")
+# with open("input_train.yml") as fid:
+    # idict = CN.load_cfg(fid)
+
+# intersection = pred[pred == gt]
+
+# imid, img, gt = next(iter(iter_dataset(datasetinfo)))
+# n_t_i, _ = np.histogram(gt, bins=bins_class)# [n_classes,]
+# n_p_i, _ = np.histogram(pred, bins=bins_class)# [n_classes,]
+# n_tp_i, _ = np.histogram(intersection, bins=bins_class)#[n_classes,]
+# n_union_i = n_t_i + n_p_i - n_tp_i
