@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 from typing import Union
+from urllib.parse import urlparse
 import zipfile
 
 import numpy as np
@@ -181,8 +182,11 @@ def get_minio_client(cfg: CN):
         print("MINIO_SECRET_KEY must be set to access Minio")
         return
 
+    url = os.environ.get("MINIO_URL", cfg.MINIO.URL)
+    netloc = urlparse(url).netloc
+
     return Minio(
-        os.environ.get("MINIO_URL", cfg.MINIO.URL),
+        netloc,
         access_key=acc_key,
         secret_key=sec_key
     )
