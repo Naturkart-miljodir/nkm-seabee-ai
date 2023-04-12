@@ -26,6 +26,7 @@ _C.MINIO = CN()
 _C.MINIO.USE = False
 _C.MINIO.URL = "https://storage.seabee.sigma2.no"
 _C.MINIO.BUCKET_MODELS = "models"
+_C.MINIO.BUCKET_PRETRAINED = "models_pretrained"
 
 _C.NUM_WORKERS = 2
 
