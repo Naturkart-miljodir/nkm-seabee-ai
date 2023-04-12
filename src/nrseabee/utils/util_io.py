@@ -14,6 +14,10 @@ import torch
 from yacs.config import CfgNode as CN
 
 
+class ModelNotFoundError(FileNotFoundError):
+    pass
+
+
 def read_tiff(
     fpath: Union[str, Path],
     bands: list = None
@@ -143,16 +147,16 @@ def import_model(
         fpath_model = Path(cfg.DPATH_PRETRAINED) / f"{model_id}.zip"
     else:
         fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
-    fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
     if cfg.MINIO.USE:
         try:
             fpath = import_from_minio(model_id, cfg, pretrained)
         except Exception as e:
             print(e)
-            print("ERROR: Failed to import model")
-
-        fpath_model = fpath if fpath else fpath_model
-    assert fpath_model.exists(), "Model '{model_id}' does not exist"
+            print("ERROR: Failed to import model from minio")
+        else:
+            fpath_model = fpath if fpath.exists() else fpath_model
+    if not fpath_model.exists():
+        raise ModelNotFoundError(model_id)
     return fpath_model
 
 
@@ -173,6 +177,7 @@ def get_minio_client(cfg: CN):
     except ImportError:
         print("'minio' must be install to use Minio")
         return
+
     acc_key = os.environ.get("MINIO_ACCESS_KEY")
     sec_key = os.environ.get("MINIO_SECRET_KEY")
     if not acc_key:
@@ -244,6 +249,8 @@ def import_from_minio(
     if not minio_client:
         return
 
+    from minio import S3Error
+
     if pretrained:
         bucket = os.environ.get(
             "MINIO_BUCKET_PRETRAINED", cfg.MINIO.BUCKET_PRETRAINED
@@ -254,9 +261,23 @@ def import_from_minio(
             "MINIO_BUCKET_MODELS", cfg.MINIO.BUCKET_MODELS
         )
         fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
-    minio_client.fget_object(
-        bucket,
-        fpath_model.name,
-        str(fpath_model)
-    )
+    try:
+        minio_client.fget_object(
+            bucket,
+            fpath_model.name,
+            str(fpath_model)
+        )
+    except S3Error as s3e:
+        if s3e.code == "NoSuchKey":
+            raise ModelNotFoundError(model_id)
+        raise
+
     return fpath_model
+
+
+def model_exists(model_id, cfg):
+    try:
+        import_model(model_id, cfg)
+    except ModelNotFoundError:
+        return False
+    return True

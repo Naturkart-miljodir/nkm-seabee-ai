@@ -17,7 +17,7 @@ from nrseabee.dataset.SegDataset import TrainSegmDataset
 from nrseabee.loss.seabee_Loss import ACW_loss
 from nrseabee.loss.combo_loss import ComboLoss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
-from nrseabee.utils.util_io import save_model, export_model
+from nrseabee.utils.util_io import save_model, export_model, model_exists
 
 
 TIMESTAMP_FMT = "%Y-%m-%d-%H%M"
@@ -373,6 +373,8 @@ def cli(input, output, config):
         idict.merge_from_file(ifile)
 
     model_id = idict.get("model", CN()).get("id", default_model_id())
+    assert not model_exists(model_id, cfg), f"Model {model_id} exists!"
+
     idict.setdefault("model", CN()).id = model_id
     dpath_work = Path(cfg.DPATH_WORK) / "models" / model_id
     dpath_work.mkdir(exist_ok=True, parents=True)
