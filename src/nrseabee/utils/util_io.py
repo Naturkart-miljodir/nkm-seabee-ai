@@ -275,7 +275,22 @@ def import_from_minio(
     return fpath_model
 
 
-def model_exists(model_id, cfg):
+def model_exists(model_id: str, cfg: CN) -> bool:
+    """Check if a model  with `model_id` exists
+
+    Parameters
+    ----------
+    model_id : str
+        The model id
+    cfg : CN
+        Config object
+
+
+    Returns
+    -------
+    `bool` wether model exists or not
+
+    """
     try:
         import_model(model_id, cfg)
     except ModelNotFoundError:
