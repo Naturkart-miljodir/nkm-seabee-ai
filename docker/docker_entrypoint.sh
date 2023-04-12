@@ -63,6 +63,11 @@ segmentation_production() {
         nrseabee_seg_postproc
 }
 
+if [ ! -z "${MINIO_ACCESS_KEY}" ]; then
+    mc alias set seabeeio ${MINIO_URL} ${MINIO_ACCESS_KEY} ${MINIO_SECRET_KEY}
+    mc admin info seabeeio
+fi
+
 
 while :; do
     case $1 in
