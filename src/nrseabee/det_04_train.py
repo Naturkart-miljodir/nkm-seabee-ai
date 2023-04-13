@@ -47,7 +47,7 @@ def random_seed(seed_value):
 
 
 # %% MAIN
-def train_model(dpath_output, idict, cfg):
+def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
 
     # TODO: Consider alternative to copy-pasting these values to the config
     cfg.DATASET.CLASSES_SUBTASKS = idict.dataset.classes_subtasks
@@ -67,15 +67,13 @@ def train_model(dpath_output, idict, cfg):
 
     random_seed(cfg.TRAIN.SEEDS)
 
-    # Create a log file, and define a new print function to allow such calls to be logged
-    verbose = True
-    log_filename = dpath_output / "LOG_train.txt"
-    log_file = open(log_filename, 'w')
-    def _logprint(str):
-        log_file.write(f'[{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}] ' + str + '\n')
+    # Define a new print function to allow such calls to be logged
+    def _logprint(s):
+        if log_file:
+            log_file.write(f'[{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}] ' + s + '\n')
         if verbose:
-            print(str)
-    print('Created log file: {}'.format(log_filename))
+            print(s)
+
     _logprint(f'Started: {datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}\n')
 
     # %% AUG
@@ -246,7 +244,11 @@ def cli(input, output, config):
 
     cfg.setdefault('')
 
-    dpath_best = train_model(dpath_work, idict, cfg)
+    # Create a log file and start the training
+    log_filename = dpath_work / "LOG_train.txt"
+    with open(log_filename, 'w') as log_file:
+        print('Created log file: {}'.format(log_filename))
+        dpath_best = train_model(dpath_work, idict, cfg, log_file)
 
     export_model(dpath_best, model_id, cfg)
 

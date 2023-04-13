@@ -29,7 +29,7 @@ def initalize_odict(idict, output_dataset):
     return odict
 
 
-def pre_process(idict, cfg):
+def pre_process(idict, cfg, log_file=None, verbose=True):
     dataset = idict.dataset
 
     output_dataset = Path(cfg.DPATH_WORK) / "dataset"
@@ -49,16 +49,13 @@ def pre_process(idict, cfg):
     tile_expand = 512  # [pixels] How much we should expand the tile on each side [cf. overlap] before we send it to the model [Note: Must be < tile_size]
     patch_size = tile_size + 2 * tile_expand  # Size of the jpg sub-images saved to file
 
-    # Create a log file, and define a new print function to allow such calls to be logged
-    verbose = True
-    log_filename = output_dataset / "LOG_preprocess.txt"
-    log_file = open(log_filename, 'w')
-    def _logprint(str):
-        # global log_file, verbose
-        log_file.write(f'[{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}] ' + str + '\n')
+    # Define a new print function to allow such calls to be logged
+    def _logprint(s):
+        if log_file:
+            log_file.write(f'[{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}] ' + s + '\n')
         if verbose:
-            print(str)
-    print('Created log file: {}'.format(log_filename))
+            print(s)
+
     _logprint(f'Started: {datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}\n')
 
     # Read and convert annotations csv to a geopandas object
@@ -296,8 +293,6 @@ def pre_process(idict, cfg):
         fn_patch_to_org_filename.extend([f'{fn_patch}::::{fn}' for fn_patch in fn_to_list_of_fn_patches[fn]])
     odict.dataset.fn_patch_to_org_filename = fn_patch_to_org_filename
 
-    log_file.close()
-
     return odict
 
 
@@ -320,7 +315,12 @@ def cli(input, output, config):
     for ifile in input[1:]:
         idict.merge_from_file(ifile)
 
-    odict = pre_process(idict, cfg)
+    # Create a log file and start the preprocessing
+    Path.mkdir(Path(cfg.DPATH_WORK) / "dataset", parents=True, exist_ok=True)
+    log_filename = Path(cfg.DPATH_WORK) / "dataset" / "LOG_preprocess.txt"
+    with open(log_filename, 'w') as log_file:
+        print('Created log file: {}'.format(log_filename))
+        odict = pre_process(idict, cfg, log_file)
 
     output_dir = os.path.dirname(output) if not os.path.dirname(output) == '' else '.'
     os.makedirs(output_dir, exist_ok=True)
