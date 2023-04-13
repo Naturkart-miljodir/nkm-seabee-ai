@@ -1,15 +1,21 @@
 
 from datetime import datetime
 import io
+import os
 from pathlib import Path
 import shutil
 from typing import Union
+from urllib.parse import urlparse
 import zipfile
 
 import numpy as np
 import rasterio
 import torch
 from yacs.config import CfgNode as CN
+
+
+class ModelNotFoundError(FileNotFoundError):
+    pass
 
 
 def read_tiff(
@@ -109,6 +115,13 @@ def export_model(
     dpath_export.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(model_path, dpath_export)
 
+    if cfg.MINIO.USE:
+        try:
+            export_to_minio(dpath_export, cfg)
+        except Exception as e:
+            print(e)
+            print("ERROR: Failed to export model")
+
 
 def import_model(
     model_id: str,
@@ -134,5 +147,152 @@ def import_model(
         fpath_model = Path(cfg.DPATH_PRETRAINED) / f"{model_id}.zip"
     else:
         fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
-    assert fpath_model.exists(), "Model '{model_id}' does not exist"
+    if cfg.MINIO.USE:
+        try:
+            fpath = import_from_minio(model_id, cfg, pretrained)
+        except Exception as e:
+            print(e)
+            print("ERROR: Failed to import model from minio")
+        else:
+            fpath_model = fpath if fpath.exists() else fpath_model
+    if not fpath_model.exists():
+        raise ModelNotFoundError(model_id)
     return fpath_model
+
+
+def get_minio_client(cfg: CN):
+    """Create Minio client from config and env
+
+    Parameters
+    ----------
+    cfg : CN
+        Input config
+
+    Returns
+    -------
+    Minio client
+    """
+    try:
+        from minio import Minio
+    except ImportError:
+        print("'minio' must be install to use Minio")
+        return
+
+    acc_key = os.environ.get("MINIO_ACCESS_KEY")
+    sec_key = os.environ.get("MINIO_SECRET_KEY")
+    if not acc_key:
+        print("MINIO_ACCESS_KEY must be set to access Minio")
+        return
+    if not sec_key:
+        print("MINIO_SECRET_KEY must be set to access Minio")
+        return
+
+    url = os.environ.get("MINIO_URL", cfg.MINIO.URL)
+    netloc = urlparse(url).netloc
+
+    return Minio(
+        netloc,
+        access_key=acc_key,
+        secret_key=sec_key
+    )
+
+
+def export_to_minio(model_path: Union[Path, str], cfg: CN):
+    """Export model to Minio bucket
+
+    Parameters
+    ----------
+    model_path : Union[Path, str]
+        Path to model file
+    cfg : CN
+        Config with connection settings
+
+    """
+    minio_client = get_minio_client(cfg)
+    if not minio_client:
+        return
+
+    bucket = os.environ.get(
+        "MINIO_BUCKET_MODELS", cfg.MINIO.BUCKET_MODELS
+    )
+    if not minio_client.bucket_exists(bucket):
+        minio_client.make_bucket(bucket)
+
+    minio_client.fput_object(
+        bucket,
+        model_path.name,
+        str(model_path)
+    )
+
+
+def import_from_minio(
+    model_id: str,
+    cfg: CN,
+    pretrained: bool = False
+) -> Path:
+    """Download model file from minio
+
+    Parameters
+    ----------
+    model_id : str
+        Id of model to download
+    cfg : CN
+        Config with connection settings
+
+
+    Returns
+    -------
+    `Path` to model
+
+    """
+    minio_client = get_minio_client(cfg)
+    if not minio_client:
+        return
+
+    from minio import S3Error
+
+    if pretrained:
+        bucket = os.environ.get(
+            "MINIO_BUCKET_PRETRAINED", cfg.MINIO.BUCKET_PRETRAINED
+        )
+        fpath_model = Path(cfg.DPATH_PRETRAINED) / f"{model_id}.zip"
+    else:
+        bucket = os.environ.get(
+            "MINIO_BUCKET_MODELS", cfg.MINIO.BUCKET_MODELS
+        )
+        fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+    try:
+        minio_client.fget_object(
+            bucket,
+            fpath_model.name,
+            str(fpath_model)
+        )
+    except S3Error as s3e:
+        if s3e.code == "NoSuchKey":
+            raise ModelNotFoundError(model_id)
+        raise
+
+    return fpath_model
+
+
+def model_exists(model_id: str, cfg: CN) -> bool:
+    """Check if a model  with `model_id` exists
+
+    Parameters
+    ----------
+    model_id : str
+        The model id
+    cfg : CN
+        Config object
+
+
+    Returns
+    -------
+    `bool` wether model exists or not
+
+    """
+    try:
+        import_model(model_id, cfg)
+    except ModelNotFoundError:
+        return False
+    return True

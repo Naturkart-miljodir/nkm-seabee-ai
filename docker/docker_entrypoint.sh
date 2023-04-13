@@ -47,17 +47,26 @@ detection_production() {
 segmentation_train() {
     echo "segmentation train"
     run_pl $1 $2 \
+        nrseabee_seg_preproc \
         nrseabee_seg_EDA \
         nrseabee_seg_train \
         nrseabee_seg_test
+        nrseabee_seg_postproc
 }
 
 
 segmentation_production() {
     echo "segmentation production"
     run_pl $1 $2 \
-        nrseabee_seg_test
+        nrseabee_seg_preproc \
+        nrseabee_seg_test \
+        nrseabee_seg_postproc
 }
+
+if [ ! -z "${MINIO_ACCESS_KEY}" ]; then
+    mc alias set seabeeio ${MINIO_URL} ${MINIO_ACCESS_KEY} ${MINIO_SECRET_KEY}
+    mc admin info seabeeio
+fi
 
 
 while :; do
@@ -98,15 +107,22 @@ iconfig=$2
 
 mkdir /data/work/output
 
-task=$(awk '/task:/ {print $2}' $iconfig)
+cat ${iconfig}
+task=$(yq .task ${iconfig})
 echo "task: $task"
-if echo "${TASKS}" | grep -Fvwq "${task}"; then
+if [ "$task" = "null" ]; then
+    echo "'task' is required"
+    exit 1;
+elif echo "${TASKS}" | grep -Fvwq "${task}"; then
     echo "'task' must be one of: ${TASKS}"
     exit 1;
 fi
 
-mode=$(awk '/mode:/ {print $2}' $iconfig)
-if echo "${MODES}" | grep -Fvwq "${mode}"; then
+mode=$(yq .mode ${iconfig})
+if [ "$mode" = "null" ]; then
+    echo "'mode' is required"
+    exit 1;
+elif echo "${MODES}" | grep -Fvwq "${mode}"; then
     echo "'mode' must be one of: ${MODES}"
     exit 1;
 fi
