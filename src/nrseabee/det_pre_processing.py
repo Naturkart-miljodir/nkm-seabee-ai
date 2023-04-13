@@ -176,11 +176,12 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
 
                     # Save the image patch as a separate jpg file, and store the accompanying geo-transform as well
                     fn_out = output_image_path / fn_patch
-                    fn_transform_out = str(fn_out).replace('.jpg', '_geotransform.json')
-                    _logprint(f' saving {fn_out} and accompanying _geotransform.json')
+                    fn_transform_out = str(fn_out).replace('.jpg', '.jgw')
+                    _logprint(f' saving {fn_out} and the accompanying .jgw')
                     Image.fromarray(img_crop).save(fn_out)
-                    with open(fn_transform_out, 'w') as f:
-                        f.write(json.dumps(transform_patch))
+                    with open(fn_transform_out, 'w') as jgw_file:
+                        a, b, c, d, e, f = transform_patch[:6]
+                        jgw_file.write(f"{a:.8f}\n{d:.8f}\n{b:.8f}\n{e:.8f}\n{c:.8f}\n{f:.8f}\n")  # Format the parameters in the order specified for a world file
 
                     coco['images'].append({"id": image_id, "width": patch_size, "height": patch_size, "file_name": fn_patch})
                     fn_patch_to_image_id[fn_patch] = image_id

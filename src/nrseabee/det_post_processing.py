@@ -42,9 +42,11 @@ def georeference_output(dpath_result, idict, cfg):
 
     # Loop through each of the images (jpg patches), and process them in turn
     for im in data['images']:
-        # Read the geo-transform from the accompanying json file
-        with open(images_pth / im['file_name'].replace('.jpg', '_geotransform.json'), 'r') as f:
-            geotransform = rasterio.transform.Affine(*json.loads(f.read()))
+        # Read the geo-transform from the accompanying world file (.jgw)
+        with open(images_pth / im['file_name'].replace('.jpg', '.jgw'), 'r') as jgw_file:
+            jgw_lines = jgw_file.readlines()
+        a, d, b, e, c, f = [float(line.strip()) for line in jgw_lines]
+        geotransform = rasterio.transform.Affine(a, b, c, d, e, f)
 
         # Create a panda dataframe from the annotations matching the given image
         df_tmp = pd.DataFrame([ann for ann in data['annotations'] if ann['image_id'] == im['id']])
@@ -98,7 +100,7 @@ def georeference_output(dpath_result, idict, cfg):
     # Store the data-frame in both csv and geo-package format
     gdf.to_csv(fn_out_csv, index=True, sep=';')
     gdf.to_file(fn_out_gpkg, driver='GPKG')
-    print(f'wrote {fn_out_csv} and {fn_out_gpkg}')
+    print(f'wrote   {fn_out_csv}\n .. and {fn_out_gpkg}')
 
 
 @click.command()
