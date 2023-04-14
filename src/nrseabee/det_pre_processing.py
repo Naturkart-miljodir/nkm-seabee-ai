@@ -1,0 +1,330 @@
+import os
+import rasterio
+from rasterio.enums import Resampling
+import click
+from pathlib import Path
+import numpy as np
+from yacs.config import CfgNode as CN
+import geopandas
+from shapely import wkt
+import datetime
+import re
+from PIL import Image
+import json
+import copy
+
+from nrseabee.det_defaults import get_cfg_defaults
+
+
+def initalize_odict(idict, output_dataset):
+    odict = CN(init_dict={"mode": idict.mode,
+                          "task": idict.task,
+                          "dataset": idict.dataset
+                          })
+    odict.dataset.root = str(output_dataset)
+    if "model" in idict:
+        odict.model = CN()
+        odict.model = idict.model
+
+    return odict
+
+
+def pre_process(idict, cfg, log_file=None, verbose=True):
+    dataset = idict.dataset
+
+    output_dataset = Path(cfg.DPATH_WORK) / "dataset"
+    Path.mkdir(output_dataset, parents=True, exist_ok=True)
+    output_image_path = output_dataset / "images"
+    Path.mkdir(output_image_path, parents=True, exist_ok=True)
+
+    dataset_root = Path(dataset.root)
+    column_main_class = dataset.annotations.column_main_class
+    columns_subtasks = dataset.annotations.columns_subtasks
+
+    crs_annotations = dataset.annotations.crs  # The crs used in the annotations
+    crs_images = dataset.images.crs  # Assumes all images share this crs
+    pixel_size_target = cfg.DATASET.PIXEL_SIZE
+
+    tile_size = 90 * 32  # [pixels] The size of the tiles before the overlap part is added
+    tile_expand = 512  # [pixels] How much we should expand the tile on each side [cf. overlap] before we send it to the model [Note: Must be < tile_size]
+    patch_size = tile_size + 2 * tile_expand  # Size of the jpg sub-images saved to file
+
+    # Define a new print function to allow such calls to be logged
+    def _logprint(s):
+        if log_file:
+            log_file.write(f'[{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}] ' + s + '\n')
+        if verbose:
+            print(s)
+
+    _logprint(f'Started: {datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}\n')
+
+    # Read and convert annotations csv to a geopandas object
+    fn_annotations = Path(dataset_root) / dataset.annotations.csv
+    gdf = geopandas.read_file(fn_annotations)
+    gdf.crs = crs_annotations
+    gdf['geometry'] = gdf['st_astext'].apply(wkt.loads)
+    gdf = gdf.to_crs(crs_images)
+
+    # Find which main classes and sub-task classes occur in our dataset
+    all_main_class_labels = sorted(list(set(gdf[column_main_class])))
+    all_subtask_labels = {col: sorted(list(set(gdf[col]))) for col in columns_subtasks}
+
+    # Create coco dict and populate categories and sub-task categories
+    coco = {
+        'images': [],
+        'annotations': [],
+        'categories': [
+            {"supercategory": "objekt", "id": i + 1, "name": str(all_main_class_labels[i])} for i in range(len(all_main_class_labels))],
+        "info": {"description": f"TODO", "date_created": str(datetime.datetime.now())}
+    }
+    for col in columns_subtasks:
+        vals = all_subtask_labels[col]
+        coco['categories_' + col] = [{"id": i, "name": str(vals[i])} for i in range(len(vals))]  # Note: Starting from 0
+
+    # Create mappings from labels found in the columns to ids used in the coco dict
+    main_class_label_str_to_coco_id = {v: i+1 for i, v in enumerate(all_main_class_labels)}
+    sub_class_label_str_to_coco_id = {}  # Dict in dict: '<column-name>' -> dict
+    for col in columns_subtasks:
+        label_str_to_coco_id = {v: i for i, v in enumerate(all_subtask_labels[col])}
+        sub_class_label_str_to_coco_id[col] = label_str_to_coco_id
+
+    fn_patch_to_transform = {}  # The newly-created filenames -> geo-transform
+    fn_patch_to_image_id = {}  # The newly-created filenames -> coco image_id
+    fn_to_list_of_fn_patches = {}  # Original filename -> list of newly-created sub-image filenames
+
+    # Loop through each of the .tif images; re-sample and store (overlapping) patches to file in RGB jpg format
+    image_id = 1
+    for fn in sorted(list(set([fn for fn in gdf['filename']]))):
+        fn_full = dataset_root / fn
+
+        if image_id > 1e6:  # [For debugging purposes]
+            break
+
+        if not os.path.exists(fn_full):
+            _logprint(f'WARNING: Cannot find {fn_full}. SKIPPING FILE.')
+            continue
+
+        if not fn_full.suffix == '.tif':
+            _logprint(f'WARNING: Not a .tif file: {fn_full}. SKIPPING FILE.')
+            continue
+
+        # Open the image file and extract content
+        with rasterio.open(fn_full) as src:
+            _logprint(f' file: {fn_full}')
+            _logprint(f' spatial sample rate: {src.res[0] * 1000} mm x {src.res[1] * 1000} mm')
+
+            # Find the scaling factor needed for the re-sampling
+            scale_factor_x = src.res[0] / pixel_size_target[0]
+            scale_factor_y = src.res[1] / pixel_size_target[1]
+
+            # Read the red, green and blue channels, and re-sample data to target sampling rate
+            channel_map = {src.descriptions[i]: i+1 for i in range(src.count)}
+            if 'red' not in channel_map:
+                channel_map['red'] = 1
+                channel_map['green'] = 2
+                channel_map['blue'] = 3
+                _logprint(' WARNING: red, green, blue not specified in descriptions; using the three first channels as RGB.')
+            data = src.read(
+                (channel_map['red'], channel_map['green'], channel_map['blue']),
+                out_shape=(3, int(src.height * scale_factor_y), int(src.width * scale_factor_x)),
+                resampling=Resampling.bilinear
+            )
+            img = np.transpose(data, (1, 2, 0))  # 'c h w -> h w c'
+            _logprint(f' original data of shape {src.shape} re-sampled to {img.shape[0:2]}')
+
+            # Scale the image's geo-transform to make it fit the new sample rate
+            transform_resampled = src.transform * rasterio.Affine.scale(1 / scale_factor_x, 1 / scale_factor_y)
+
+            # Pad image with zeros so that the non-border tiles cover the original image
+            n_r = int(np.ceil(img.shape[0] / tile_size) + 2)
+            n_c = int(np.ceil(img.shape[1] / tile_size) + 2)
+            img_padded = np.zeros([n_r * tile_size, n_c * tile_size, 3], dtype=np.uint8)
+            img_padded[tile_size:(img.shape[0]+tile_size), tile_size:(img.shape[1]+tile_size), :] = img
+
+            # Loop through every [non-overlapping] tile
+            for i_r in range(1, n_r-1):
+                print(f' Doing tile row {i_r}/{n_r-2}')
+                for i_c in range(1, n_c-1):
+                    # Create a crop having this tile in the center of a 3x3 layout
+                    r0 = tile_size * (i_r-1)
+                    r1 = tile_size * (i_r + 2)
+                    c0 = tile_size * (i_c-1)
+                    c1 = tile_size * (i_c + 2)
+                    img_crop = img_padded[r0:r1, c0:c1, :]
+
+                    r0_offset = r0 - tile_size
+                    c0_offset = c0 - tile_size
+
+                    # After creating this larger 3x3 tiled image, trim the sides so that we end up with the desired amount of overlap
+                    large_tile_trim = tile_size - tile_expand
+                    r0_offset += large_tile_trim
+                    c0_offset += large_tile_trim
+                    img_crop = img_crop[large_tile_trim:-large_tile_trim, large_tile_trim:-large_tile_trim, :]
+
+                    if np.sum(img_crop) == 0:  # TODO: Consider filtering on _ratio_ of blank pixels instead
+                        _logprint(f' Skipping blank sub-image {fn} | ({i_r}_{i_c})')
+                        continue
+
+                    fn_patch = re.sub("[^0-9a-zA-Z]+", '_', fn) + f"_{i_r}_{i_c}.jpg"  # "Safe" filename to string
+                    if fn in fn_to_list_of_fn_patches:
+                        fn_to_list_of_fn_patches[fn].append(fn_patch)
+                    else:
+                        fn_to_list_of_fn_patches[fn] = [fn_patch]
+
+                    transform_patch = transform_resampled * rasterio.Affine.translation(c0_offset, r0_offset)
+                    fn_patch_to_transform[fn_patch] = transform_patch
+
+                    # Save the image patch as a separate jpg file, and store the accompanying geo-transform as well
+                    fn_out = output_image_path / fn_patch
+                    fn_transform_out = str(fn_out).replace('.jpg', '.jgw')
+                    _logprint(f' saving {fn_out} and the accompanying .jgw')
+                    Image.fromarray(img_crop).save(fn_out)
+                    with open(fn_transform_out, 'w') as jgw_file:
+                        a, b, c, d, e, f = transform_patch[:6]
+                        jgw_file.write(f"{a:.8f}\n{d:.8f}\n{b:.8f}\n{e:.8f}\n{c:.8f}\n{f:.8f}\n")  # Format the parameters in the order specified for a world file
+
+                    coco['images'].append({"id": image_id, "width": patch_size, "height": patch_size, "file_name": fn_patch})
+                    fn_patch_to_image_id[fn_patch] = image_id
+                    image_id += 1
+
+    # Loop through each row (annotation/bbox), find sub-images it is visible in, and create the coco annotation elements
+    ann_id = 1
+    for d in gdf.itertuples():
+        fn = d.filename
+
+        if fn not in fn_to_list_of_fn_patches:
+            _logprint(f'WARNING: {fn} not in fn_to_list_of_fn_patches; likely not a file in suitable format.')
+            continue
+
+        # Loop through each of the sub-images/patches and see if the current box is in it
+        for fn_patch in fn_to_list_of_fn_patches[fn]:
+
+            # Get bbox in pixel coordinates based on the cached geo-transform extracted from the .tif file
+            pixel_coords = rasterio.transform.rowcol(fn_patch_to_transform[fn_patch], d.geometry.bounds[0::2], d.geometry.bounds[1::2])
+            r0 = np.min(pixel_coords[0])
+            r1 = np.max(pixel_coords[0])
+            c0 = np.min(pixel_coords[1])
+            c1 = np.max(pixel_coords[1])
+
+            # Skip boxes not fully inside the image patch
+            if r0 < 0 or r1 >= patch_size or c0 < 0 or c1 >= patch_size:
+                continue
+
+            # Put information into a coco annotation element
+            ann = {'id': ann_id,
+                   'bbox': [float(v) for v in [c0, r0, c1 - c0, r1 - r0]],
+                   'category_id': main_class_label_str_to_coco_id[getattr(d, column_main_class)],
+                   'image_id': fn_patch_to_image_id[fn_patch]}
+            for col in columns_subtasks:
+                ann[f'category_{col}_id'] = sub_class_label_str_to_coco_id[col][getattr(d, col)]
+
+            coco['annotations'].append(ann)
+            ann_id += 1
+
+    # Write coco to file [before possible train/val splitting]
+    fn_coco = output_dataset / 'mscoco_MULTITASK.json'
+    with open(fn_coco, "w") as outfile:
+        outfile.write(json.dumps(coco, indent=4))
+    _logprint(f' Wrote {fn_coco}')
+
+    # Split into train and validation set if 'val_filenames' in dataset is specified
+
+    if 'val_filenames' in dataset:
+
+        def create_coco_subset(coco, filenames):
+            ret = copy.deepcopy(coco)
+            images = [im for im in ret['images'] if im['file_name'] in filenames]
+            old_imageid_to_new_imageid = {im['id']: i + 1 for i, im in enumerate(images)}
+            for im in images:
+                im['id'] = old_imageid_to_new_imageid[im['id']]
+            anns = [ann for ann in ret['annotations'] if ann['image_id'] in old_imageid_to_new_imageid.keys()]
+            for ann in anns:
+                ann['image_id'] = old_imageid_to_new_imageid[ann['image_id']]
+            ret['images'] = images
+            ret['annotations'] = anns
+            return ret
+
+        val_filenames = list(np.concatenate([fn_to_list_of_fn_patches[fn] for fn in dataset.val_filenames]))
+        all_filenames = [im['file_name'] for im in coco['images']]
+        train_filenames = list(set(all_filenames)-set(val_filenames))
+        coco_train = create_coco_subset(coco, train_filenames)
+        coco_val = create_coco_subset(coco, val_filenames)
+
+        # Write train and val cocos to file
+        fn_coco_train = output_dataset / 'mscoco_MULTITASK_TRAIN.json'
+        with open(fn_coco_train, "w") as outfile:
+            outfile.write(json.dumps(coco_train, indent=4))
+        _logprint(f' Wrote {fn_coco_train}')
+        fn_coco_val = output_dataset / 'mscoco_MULTITASK_VAL.json'
+        with open(fn_coco_val, "w") as outfile:
+            outfile.write(json.dumps(coco_val, indent=4))
+        _logprint(f' Wrote {fn_coco_val}')
+    else:
+        fn_coco_train = fn_coco
+        fn_coco_val = None
+
+    # Specify and populate output dict
+    odict = initalize_odict(idict, output_dataset)
+    odict.dataset.tile_expand = tile_expand
+    odict.dataset.train = CN()
+    odict.dataset.train.dpaths_img = [str(output_image_path)]
+    odict.dataset.train.fpaths_coco = [str(fn_coco_train)]
+    odict.dataset.val = CN()
+    odict.dataset.val.dpaths_img = [str(output_image_path)]
+    odict.dataset.val.fpaths_coco = [str(fn_coco_val)]
+
+    if idict.mode == 'test':
+        odict.dataset.test = CN()
+        odict.dataset.test.dpaths_img = [str(output_image_path)]
+        odict.dataset.test.fpaths_coco = [str(fn_coco)]
+        odict.score_threshold = 0.1 if "score_threshold" not in idict else idict.score_threshold
+
+    odict.dataset.classes = all_main_class_labels
+    odict.dataset.column_main_class = column_main_class
+    odict.dataset.columns_subtasks = columns_subtasks
+    odict.dataset.multitask_category_id_names = [f'category_{col}_id' for col in columns_subtasks]
+    odict.dataset.classes_subtasks = [f'categories_{col}:{",".join(all_subtask_labels[col])}' for col in columns_subtasks]
+
+    ignore_label_for_each_sub_task = idict.dataset.annotations.ignore_label_for_each_sub_task
+    odict.dataset.ignore_id_for_each_sub_task = [sub_class_label_str_to_coco_id[col][str(ignore_label_for_each_sub_task[i])] for i, col in enumerate(columns_subtasks)]  # Convert to the coco ids
+
+    # Store a listing of patch filenames to original filenames [Cf. post-processing; however, will there be a need for this?]
+    fn_patch_to_org_filename = []
+    for fn in fn_to_list_of_fn_patches:
+        fn_patch_to_org_filename.extend([f'{fn_patch}::::{fn}' for fn_patch in fn_to_list_of_fn_patches[fn]])
+    odict.dataset.fn_patch_to_org_filename = fn_patch_to_org_filename
+
+    return odict
+
+
+@click.command()
+@click.argument("input", nargs=-1,
+                type=click.Path(exists=True, dir_okay=False))
+@click.option("--output", "-o", default=None,
+              type=click.Path(dir_okay=False),
+              help="Filename to write output")
+@click.option("--config", "-c", default=None, multiple=True,
+              type=click.Path(dir_okay=False))
+def cli(input, output, config):
+    cfg = get_cfg_defaults()
+    for c in config:
+        cfg.merge_from_file(c)
+
+    with open(input[0]) as fid:
+        idict = CN.load_cfg(fid)
+
+    for ifile in input[1:]:
+        idict.merge_from_file(ifile)
+
+    # Create a log file and start the preprocessing
+    Path.mkdir(Path(cfg.DPATH_WORK) / "dataset", parents=True, exist_ok=True)
+    log_filename = Path(cfg.DPATH_WORK) / "dataset" / "LOG_preprocess.txt"
+    with open(log_filename, 'w') as log_file:
+        print('Created log file: {}'.format(log_filename))
+        odict = pre_process(idict, cfg, log_file)
+
+    output_dir = os.path.dirname(output) if not os.path.dirname(output) == '' else '.'
+    os.makedirs(output_dir, exist_ok=True)
+    if output is not None:
+        with open(output, "w") as fid:
+            fid.write(odict.dump())

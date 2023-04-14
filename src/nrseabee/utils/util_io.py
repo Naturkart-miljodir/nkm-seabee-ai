@@ -68,6 +68,7 @@ def save_model(
 
 def load_model(
     path: Union[str, Path],
+    map_location=None,
 ) -> (dict, dict, CN):
     """Load model from zip archive
 
@@ -77,6 +78,8 @@ def load_model(
     ----------
     path : Union[str, Path]
         Path to file
+    map_location: device
+        Load to specific device, default None
 
     Returns
     -------
@@ -85,7 +88,7 @@ def load_model(
     """
     with zipfile.ZipFile(path) as zf:
         buffer = io.BytesIO(zf.read("state_dict.pth"))
-        state_dict = torch.load(buffer)
+        state_dict = torch.load(buffer, map_location=map_location)
         meta = CN.load_cfg(
             zf.read("meta.yml").decode("utf8")
         )

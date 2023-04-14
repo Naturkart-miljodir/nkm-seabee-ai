@@ -1,13 +1,10 @@
 # %% LIB
 # ref: https://github.com/facebookresearch/detectron2/issues/1885 
-from typing import MutableMapping, Sequence, Callable, Optional
+from typing import List, MutableMapping, Sequence, Callable, Optional
 import itertools
-import math
 from math import ceil
 from collections import defaultdict
 import warnings
-import os
-import random
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +31,7 @@ def read_image_to_rgb_numpy(fpath):
         https://github.com/facebookresearch/detectron2/blob/b675879664a58546adaa99420e78abac09458dde/detectron2/data/detection_utils.py#L60
     '''
     with open(fpath, "rb") as f:
+        Image.MAX_IMAGE_PIXELS = 1e10  # Allow importing large images
         img = Image.open(f)
         img = _apply_exif_orientation(img)
         img = np.asarray(img.convert("RGB"))
@@ -85,7 +83,7 @@ def _apply_exif_orientation(image):
     return image
 
 
-# %% BASE DATASET 
+# %% BASE DATASET
 class BaseDetDataset(Dataset):
     def __init__(self, cfg: MutableMapping, mode: str="train") -> None:
     # def __init__(self, fpaths_coco: List[str], dpaths_img: List[str], classes: List[str], opt: MutableMapping) -> None:
@@ -107,12 +105,26 @@ class BaseDetDataset(Dataset):
         if mode == "train":
             self.dpaths_img = [Path(_) for _ in cfg.DATASET.TRAIN.DPATHS_IMG]
             self.fpaths_coco = cfg.DATASET.TRAIN.FPATHS_COCO
+            self.skip_empty = cfg.TRAIN.SKIP_EMPTY
+            n_coco_repetitions = cfg.DATASET.TRAIN.N_REPETITIONS
+            if n_coco_repetitions is not None:
+                # N_REPETITIONS now contains the number of times we should repeat loading each coco file
+                tmp_fpaths_coco = []
+                tmp_dpaths = []
+                for ix in range(len(self.fpaths_coco)):
+                    for ii in range(n_coco_repetitions[ix]):
+                        tmp_fpaths_coco.append(self.fpaths_coco[ix])
+                        tmp_dpaths.append(self.dpaths_img[ix])
+                self.fpaths_coco = tmp_fpaths_coco
+                self.dpaths_img = [Path(_) for _ in tmp_dpaths]
         elif mode == "val":
             self.dpaths_img = [Path(_) for _ in cfg.DATASET.VAL.DPATHS_IMG]
             self.fpaths_coco = cfg.DATASET.VAL.FPATHS_COCO
+            self.skip_empty = cfg.VAL.SKIP_EMPTY
         else:
             self.dpaths_img = [Path(_) for _ in cfg.DATASET.TEST.DPATHS_IMG]
             self.fpaths_coco = cfg.DATASET.TEST.FPATHS_COCO
+            self.skip_empty = False
 
         self.classes = cfg.DATASET.CLASSES
         self.cocos = [COCO(_) for _ in self.fpaths_coco]
@@ -138,14 +150,16 @@ class BaseDetDataset(Dataset):
             self.dict_catId = {self.id_map[k]: v for k, v in self.dict_catId.items()}
             self.dict_catId = {k: dict_catId[k] for k in sorted(dict_catId)}
 
+        if not self.all_categories:
+            self.all_categories = ['category_id']  # The list of all tasks; if not provided, set it to this obligatory one
+
         self.make_dataset_dicts()
 
     def make_dataset_dicts(self):
         print("creating dataset_dicts...")
         dataset_dicts = []
         for i, coco in enumerate(self.cocos):
-            if self.mode != 'test':
-                # ALWAYS remove no obj. when not inference mode (no loss)
+            if self.skip_empty:
                 imgIds = list(set([_["image_id"] for _ in coco.dataset["annotations"]]))
                 if len(imgIds) != len(coco.getImgIds()):
                     warnings.warn(f"{self.fpaths_coco[i]} contains image without any object! They will be removed!")
@@ -173,7 +187,9 @@ class BaseDetDataset(Dataset):
                     assert anno["image_id"] == dict_img["id"], f"image_id in annotation mismatch. {self.fpaths_coco[i]} is buggy!"
                     assert anno.get("ignore", 0) == 0, '"ignore" in COCO json file is not supported.'
 
-                    obj = {k: anno[k] for k in ["category_id", "iscrowd"] if k in anno}
+                    obj = {k: anno[k] for k in self.all_categories if k in anno}
+                    if "iscrowd" in anno:
+                        obj["iscrowd"] = anno["iscrowd"]
                     obj["bbox"] = [ceil(_) for _ in anno["bbox"] if "bbox" in anno]
 
                     if "bbox" in obj and len(obj["bbox"]) == 0:
@@ -195,7 +211,7 @@ class BaseDetDataset(Dataset):
         self.dataset_dicts = dataset_dicts
         self.n_imgs = len(self.dataset_dicts)
 
-# %% TRAIN DATASET
+
 class DetDataset(BaseDetDataset):
     '''
     Read images and get augumented samples with bboxes.
@@ -209,26 +225,17 @@ class DetDataset(BaseDetDataset):
 	images: (B, C, H, W), [0,1], tensor
         targets: [{"bboxes": FloatTensor[N, 4], XYXY, "labels": Int64Tensor[N]}]
     '''
-    def __init__(self, cfg: MutableMapping, aug: Optional[Sequence[Callable]]=None, mode="train", cache=True, **kwargs):
+    def __init__(self, cfg: MutableMapping, aug: Optional[Sequence[Callable]]=None, mode="train", cache=False, use_half_precision=False, **kwargs):
         super().__init__(cfg, mode, **kwargs)
         self.aug = aug
-        self.pre_norm = cfg.TRAIN.PRE_NORM
-        if mode == 'train':
-            self.n_samples = cfg.TRAIN.N_SAMPLES
-        elif mode =='val':
-            self.n_samples = cfg.VAL.N_SAMPLES
-        elif mode =='test':
-            self.n_samples = cfg.TEST.N_SAMPLES
-        else:
-            raise ValueError('mode has to be "train", or "val"')
-
+        self.pre_norm = False
+        self.use_half_precision = use_half_precision
+        # self.pre_norm = cfg.TRAIN.PRE_NORM
 
         self.cache = cache
-        if self.cache:
-            self.img_cache_ = {}
+        self.img_cache_ = {}  # TODO: Make sure this works in the multi-worker case!
 
-        if cfg.MODEL.PRETRAINED:
-            self.normalize = T.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)) # torchvision.transform takes in PIL or tensor, RGB
+        self.normalize = T.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)) # torchvision.transform takes in PIL or tensor, RGB
 
     def tensorize_img(self, img: np.uint8):
         img = (np.float32(img) / 255.).transpose((2,0,1))#C,H,W
@@ -239,44 +246,105 @@ class DetDataset(BaseDetDataset):
         return img
 
     def __len__(self):
-        return self.n_samples
+        return self.n_imgs
 
     def __getitem__(self, idx):
-        flag_repeat = True # TODO N.B!! infinite if no object. Empyt images removed automatically
-        while flag_repeat:
-            idx = random.choice(np.arange(self.n_imgs))
-            dataset_dict = self.dataset_dicts[idx]
+        dataset_dict = self.dataset_dicts[idx]
 
-            bboxes = torch.as_tensor([_["bbox"] for _ in dataset_dict["annotations"]]).reshape(-1,4)
-            labels = [_["category_id"] for _ in dataset_dict["annotations"]]
+        bboxes = torch.as_tensor([ann["bbox"] for ann in dataset_dict["annotations"]]).reshape(-1,4)
+        labels = [ann["category_id"] for ann in dataset_dict["annotations"]]
 
-            if idx in self.img_cache_.keys():
-                img = self.img_cache_[idx]
+        fn = self.dataset_dicts[idx]["fpath_img"]
+        if fn in self.img_cache_.keys():
+            img = self.img_cache_[fn]
+        else:
+            img = read_image_to_rgb_numpy(fn)
+            if self.cache:
+                self.img_cache_[fn] = img
+
+        img_h, img_w = img.shape[:2]
+        assert dataset_dict["height"] == img_h and dataset_dict["width"] == img_w
+
+        xmin, ymin, w, h = bboxes.split(1, dim=-1)
+        xmax = xmin + (w - 1)
+        ymax = ymin + (h - 1)
+        bboxes = torch.cat((xmin.clamp(min=0), ymin.clamp(min=0), xmax.clamp(max=img_w), ymax.clamp(max=img_h)), dim=-1).tolist()# XYXY
+
+        target = {}
+        if self.aug is not None:
+            auged = self.aug(image=img, bboxes=bboxes, labels=labels)
+            auged_img = self.tensorize_img(auged["image"])
+            if len(auged["bboxes"]) >= 1:
+                target["boxes"] = torch.as_tensor(auged["bboxes"]).reshape(-1, 4)
+                target["labels"] = torch.as_tensor(auged["labels"])
             else:
-                img = read_image_to_rgb_numpy(self.dataset_dicts[idx]["fpath_img"])
-                if self.cache:
-                    self.img_cache_[idx] = img
+                target["boxes"] = torch.FloatTensor(np.zeros((0, 4)))
+                target["labels"] = torch.LongTensor(np.zeros(0))
+        else:
+            auged_img = self.tensorize_img(img)
+            target["boxes"] = torch.as_tensor(bboxes).reshape(-1,4)
+            target["labels"] = torch.as_tensor(labels)
 
-            img_h, img_w = img.shape[:2]
-            assert dataset_dict["height"] == img_h and dataset_dict["width"] == img_w
+        if self.use_half_precision:
+            auged_img = auged_img.half()
 
-            xmin, ymin, w, h = bboxes.split(1, dim=-1)
-            xmax = xmin + (w - 1)
-            ymax = ymin + (h - 1)
-            bboxes = torch.cat((xmin.clamp(min=0), ymin.clamp(min=0), xmax.clamp(max=img_w), ymax.clamp(max=img_h)), dim=-1).tolist()# XYXY
+        return auged_img, target
 
-            target = {}
-            if self.aug is not None:
-                auged = self.aug(image=img, bboxes=bboxes, labels=labels)
-                if len(auged["bboxes"]) >= 1:
-                    flag_repeat = False
-                    auged_img = self.tensorize_img(auged["image"])
-                    target["boxes"] = torch.as_tensor(auged["bboxes"]).reshape(-1,4)
-                    target["labels"] = torch.as_tensor(auged["labels"])
+
+class MultitaskDetDataset(DetDataset):
+    '''
+    Extends the DetDataset so as to handle multiple tasks per detection. TODO: Add fuller description.
+     multitask_category_id_names | e.g. ['category_sub1_id', 'category_sub2_id']
+    '''
+    def __init__(self, cfg: MutableMapping, aug: Optional[Sequence[Callable]]=None, mode="train", cache=False, **kwargs):
+        self.all_categories = ['category_id']  # Start with the obligatory one, then ..
+        multitask_category_id_names = kwargs.pop('multitask_category_id_names')
+        if multitask_category_id_names:
+            self.all_categories.extend(multitask_category_id_names)  # .. add the additional tasks
+        super().__init__(cfg, aug, mode, cache, **kwargs)
+
+    def get_subtask_category_names(self, task_name):
+        # Note: 1) Not sorting by id, assuming sorted already in input coco file, 2) assuming identical subtask categories in all cocos
+        return [cat['name'] for cat in self.cocos[0].dataset[task_name]]
+
+    def __getitem__(self, idx):
+        dataset_dict = self.dataset_dicts[idx]
+
+        bboxes = torch.as_tensor([ann["bbox"] for ann in dataset_dict["annotations"]]).reshape(-1, 4)
+        labels = [[ann[k] for k in self.all_categories] for ann in dataset_dict["annotations"]]  # Extract all labels for all tasks
+
+        fn = self.dataset_dicts[idx]["fpath_img"]
+        if fn in self.img_cache_.keys():
+            img = self.img_cache_[fn]
+        else:
+            img = read_image_to_rgb_numpy(fn)
+            if self.cache:
+                self.img_cache_[fn] = img
+
+        img_h, img_w = img.shape[:2]
+        assert dataset_dict["height"] == img_h and dataset_dict["width"] == img_w
+
+        xmin, ymin, w, h = bboxes.split(1, dim=-1)
+        xmax = xmin + (w - 1)
+        ymax = ymin + (h - 1)
+        bboxes = torch.cat((xmin.clamp(min=0), ymin.clamp(min=0), xmax.clamp(max=img_w), ymax.clamp(max=img_h)), dim=-1).tolist()# XYXY
+
+        target = {}
+        if self.aug is not None:
+            auged = self.aug(image=img, bboxes=bboxes, labels=labels)
+            auged_img = self.tensorize_img(auged["image"])
+            if len(auged["bboxes"]) >= 1:
+                target["boxes"] = torch.as_tensor(auged["bboxes"]).reshape(-1, 4)
+                target["labels"] = torch.as_tensor(auged["labels"])
             else:
-                flag_repeat = False
-                auged_img = self.tensorize_img(img)
-                target["boxes"] = torch.as_tensor(bboxes).reshape(-1,4)
-                target["labels"] = torch.as_tensor(labels)
+                target["boxes"] = torch.FloatTensor(np.zeros((0, 4)))
+                target["labels"] = torch.LongTensor(np.zeros((0, len(self.all_categories))))  # Ensure we have an empty element for each task
+        else:
+            auged_img = self.tensorize_img(img)
+            target["boxes"] = torch.as_tensor(bboxes).reshape(-1,4)
+            target["labels"] = torch.as_tensor(labels)
+
+        if self.use_half_precision:
+            auged_img = auged_img.half()
 
         return auged_img, target
