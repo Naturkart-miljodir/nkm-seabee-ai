@@ -310,8 +310,8 @@ class MultitaskDetDataset(DetDataset):
     def __getitem__(self, idx):
         dataset_dict = self.dataset_dicts[idx]
 
-        bboxes = torch.as_tensor([_["bbox"] for _ in dataset_dict["annotations"]]).reshape(-1, 4)
-        labels = [[_[k] for k in self.all_categories] for _ in dataset_dict["annotations"]]  # Extract all labels for all tasks
+        bboxes = torch.as_tensor([ann["bbox"] for ann in dataset_dict["annotations"]]).reshape(-1, 4)
+        labels = [[ann[k] for k in self.all_categories] for ann in dataset_dict["annotations"]]  # Extract all labels for all tasks
 
         fn = self.dataset_dicts[idx]["fpath_img"]
         if fn in self.img_cache_.keys():
