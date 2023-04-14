@@ -251,8 +251,8 @@ class DetDataset(BaseDetDataset):
     def __getitem__(self, idx):
         dataset_dict = self.dataset_dicts[idx]
 
-        bboxes = torch.as_tensor([_["bbox"] for _ in dataset_dict["annotations"]]).reshape(-1,4)
-        labels = [_["category_id"] for _ in dataset_dict["annotations"]]
+        bboxes = torch.as_tensor([ann["bbox"] for ann in dataset_dict["annotations"]]).reshape(-1,4)
+        labels = [ann["category_id"] for ann in dataset_dict["annotations"]]
 
         fn = self.dataset_dicts[idx]["fpath_img"]
         if fn in self.img_cache_.keys():
