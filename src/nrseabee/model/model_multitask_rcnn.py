@@ -271,7 +271,7 @@ class MyMultitaskRoIHeads(RoIHeads):
             labels = labels[:, 1:]
 
             # Copy the sub-task scores onto the box for every class | XXX/TODO clarify
-            subtasks_scores_expanded = torch.zeros((boxes.shape[0], boxes.shape[1], subtasks_scores.shape[1]))
+            subtasks_scores_expanded = torch.zeros((boxes.shape[0], boxes.shape[1], subtasks_scores.shape[1]), device=device)
             for ii in range(subtasks_scores_expanded.shape[1]):
                 subtasks_scores_expanded[:, ii, :] = subtasks_scores
             scores_subs_x = subtasks_scores_expanded.view(-1, subtasks_scores.shape[1])

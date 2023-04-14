@@ -29,7 +29,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     print(f"Predictions to be saved in {str(dpath_result)}")
     datasetinfo = idict.dataset
 
-    device = torch.device(cfg.TEST.DEVICE)
+    device = torch.device(cfg.TEST.DEVICE if torch.cuda.is_available() else "cpu")
 
     score_threshold = idict.score_threshold
     tile_expand = datasetinfo.tile_expand  # [pixels] How much overlap the sub-images (patches) have on each side
@@ -71,8 +71,14 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         subtask_classes = class_subtask_name_to_classes[subtask_name]
         coco[subtask_name] = [{"id": i, "name": str(subtask_classes[i])} for i in range(len(subtask_classes))]
 
-    fn_coco = datasetinfo.test.fpaths_coco[0]
-    im_dir = datasetinfo.test.dpaths_img[0]
+    if 'test' in datasetinfo:
+        # If test set is specified, use that ..
+        fn_coco = datasetinfo.test.fpaths_coco[0]
+        im_dir = datasetinfo.test.dpaths_img[0]
+    else:
+        # .. else use the validation set
+        fn_coco = datasetinfo.val.fpaths_coco[0]
+        im_dir = datasetinfo.val.dpaths_img[0]
 
     with open(fn_coco, 'r') as f:
         coco_input = json.load(f)
