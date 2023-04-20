@@ -14,7 +14,7 @@ from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
-from nrseabee.loss.seabee_Loss import ACW_loss
+# from nrseabee.loss.seabee_Loss import ACW_loss
 from nrseabee.loss.combo_loss import ComboLoss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
 from nrseabee.utils.util_io import save_model, export_model, model_exists
@@ -263,6 +263,7 @@ def train_model(dpath_output, idict, cfg):
 
     # %% OPTIMZER
     criterion = ComboLoss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
+    # criterion = ACW_loss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)

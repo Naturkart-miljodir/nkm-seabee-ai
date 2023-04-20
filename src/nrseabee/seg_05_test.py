@@ -152,9 +152,9 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     odataset.classes = meta["classes"]
     odataset.codes = meta["codes"]
     bins_class = np.arange(0, len(meta["classes"])+1)  # len: n_classes+1
-    n_t_i_accum = np.zeros((len(meta["classes"]),))
-    n_tp_i_accum = np.zeros((len(meta["classes"]),))
-    n_union_i_accum = np.zeros((len(meta["classes"]),))
+    n_t_i_accum = np.zeros((len(meta["classes"])))
+    n_tp_i_accum = np.zeros((len(meta["classes"])))
+    n_union_i_accum = np.zeros((len(meta["classes"])))
     # %% SAVE PRED
     for imid, img, gt in iter_dataset(datasetinfo):
         img = (np.float32(img) / 255.)
@@ -176,41 +176,34 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         )
         gt = gt.astype(np.uint8)
 
+        gt_show = np.where(gt != 255, gt, len(odataset.classes))
+        pred_show = np.where(gt != 255, pred, len(odataset.classes))
+
         n_t_i, n_tp_i, n_union_i = compute_counts(
-            gt, pred, bins_class
+            gt_show, pred_show, bins_class
         )
 
         n_t_i_accum += n_t_i
         n_tp_i_accum += n_tp_i
         n_union_i_accum += n_union_i
 
-    pA, mA, mIU, fIU = compute_seg_scores(
+    accs, ious, pA, mA, mIU, fIU = compute_seg_scores(
         n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
     dict_ACC_IU = {key: value for key, value in zip(
         ["pA", "mA", "mIU", "fIU"], [pA, mA, mIU, fIU])}
 
-    ious = np.divide(
-        n_tp_i_accum,
-        n_union_i_accum,
-        out=np.zeros_like(n_tp_i_accum),
-        where=n_union_i_accum != 0)
     dict_IUs = {
         key: value for key,
         value in zip(
             meta["classes"],
-            ious * 100)}
+            ious)}
 
-    accs = np.divide(
-        n_tp_i_accum,
-        n_t_i_accum,
-        out=np.zeros_like(n_tp_i_accum),
-        where=n_t_i_accum != 0)
     dict_ACCs = {
         key: value for key,
         value in zip(
             meta["classes"],
-            accs * 100)}
+            accs)}
     # print
     print("***************")
     print("Total scores:")

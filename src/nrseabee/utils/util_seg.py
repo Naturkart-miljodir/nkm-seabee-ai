@@ -120,18 +120,21 @@ def compute_counts(gt, pred, bins_class):
     return n_t_i, n_tp_i, n_union_i
 
 def compute_seg_scores(n_t_i, n_tp_i, n_union_i):
+    n_valid_class = np.count_nonzero(n_t_i)
+    # accs
+    accs = np.divide(n_tp_i, n_t_i)*100
     # IUs
-    iu_i = np.divide(n_tp_i, n_union_i, out=np.zeros_like(n_tp_i).astype(float), where=n_union_i!=0)*100
+    ious = np.divide(n_tp_i, n_union_i)*100
     # PA
     pA = float(n_tp_i.sum()/n_t_i.sum())*100
     # MA
-    tmp = np.divide(n_tp_i, n_t_i, out=np.zeros_like(n_tp_i).astype(float), where=n_t_i!=0)
-    mA = float(tmp.sum()/len(n_t_i))*100
+    mA = float(np.nansum(accs) / n_valid_class)
+
     # mIU
-    mIU = float(iu_i.sum()/len(n_t_i))
+    mIU = float(np.nansum(ious) / n_valid_class)
     # fIU
-    fIU = float((iu_i*(n_t_i / n_t_i.sum())).sum())
-    return pA, mA, mIU, fIU
+    fIU = float(np.nansum(ious * (n_t_i / n_t_i.sum())))
+    return accs, ious, pA, mA, mIU, fIU
 
 
 # %% I/O
