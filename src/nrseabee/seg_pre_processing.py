@@ -1,4 +1,5 @@
 import os
+import warnings
 import rasterio
 import rasterio.features as features
 import click
@@ -128,12 +129,13 @@ def pre_process(idict, cfg):
     else:
         odict = pre_process_no_annotation(idict, cfg)
 
-    if odict["dataset"]["n_bands"] == 5:
+    if int(odict["dataset"]["n_bands"]) == 5:
         odict["dataset"]["bands"] = [3,4,5,2,1]
-    elif odict["dataset"]["n_bands"] == 3:
-        odict["dataset"]["bands"] = [1,2,3]
     else:
-        raise ValueError("The number of bands is not 5(MSI) or 3(RGB) -> Not supported!")
+        odict["dataset"]["bands"] = [i for i in range(1,odict["dataset"]["n_bands"]+1)]
+
+    if odict["dataset"]["n_bands"] > 10:
+        Warnings.warn("The number of bands is more than 10!")
 
     return odict
 
