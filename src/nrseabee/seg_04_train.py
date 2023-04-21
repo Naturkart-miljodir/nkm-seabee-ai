@@ -185,7 +185,8 @@ def load_model(idict, cfg):
 
     # use pretrained oslo model
     if dpath_pretrained:
-        ds = "Multi" if in_channels > 3 else "RGB"
+        assert in_channels in [3,5], "pretrained oslo models only support bands of 3 or 5. consider to change DPATH_PRETRAINED to null"
+        ds = "Multi" if in_channels == 5 else "RGB"
         name = model_name.upper()
         fpath_model_pretrained = str(dpath_pretrained) + f"/{ds}_{name}.pth"
         print(f"Loading: {fpath_model_pretrained}")
