@@ -277,7 +277,8 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         odict.dataset.test = CN()
         odict.dataset.test.dpaths_img = [str(output_image_path)]
         odict.dataset.test.fpaths_coco = [str(fn_coco)]
-        odict.score_threshold = 0.1 if "score_threshold" not in idict else idict.score_threshold
+
+    odict.score_threshold = 0.1 if "score_threshold" not in idict else idict.score_threshold  # Set score_threshold even if not in test mode
 
     odict.dataset.classes = all_main_class_labels
     odict.dataset.column_main_class = column_main_class
