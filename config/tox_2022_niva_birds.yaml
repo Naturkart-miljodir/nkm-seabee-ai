@@ -1,12 +1,12 @@
 mode: train
 task: detection
-score_threshold: 0.1  # For use in test mode only
+score_threshold: 0.05  # For use in test mode only
 model:
     id: bigger_buffalo
     pretrained: none
 dataset:
     name: 2022_nina_birds  # Currently not in use
-    root: /home/arej/samba/jodata9/pro/seabee/data/2022_nina_birds/
+    root: /nr/samba/jodata9/pro/seabee/data/2022_nina_birds/
     images:
         # NOTE: Filenames extracted from the annotation csv file
         # NOTE: Using tif's src.descriptions to extract red, green and blue channels
