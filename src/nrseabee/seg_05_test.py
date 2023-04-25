@@ -19,7 +19,6 @@ from nrseabee.utils import util_io
 # %% FUNC
 def iter_dataset(datasetinfo: CN):
     root = datasetinfo.get("root")
-    #  for imid in datasetinfo.test_areas:
     for imid, iminfo in datasetinfo.images.items():
         if "test_areas" in datasetinfo and imid not in datasetinfo.test_areas:
             continue
@@ -29,16 +28,9 @@ def iter_dataset(datasetinfo: CN):
             fpath_img = Path(root) / iminfo.image_path
             if fpath_gt is not None:
                 fpath_gt = Path(root) / iminfo.annotation_path
-        img = read_tiff(fpath_img)
+        img = read_tiff(fpath_img, datasetinfo.bands)
         gt = None if fpath_gt is None else read_tiff(fpath_gt)
         yield imid, img, gt
-
-
-def generate_testGT(fpaths_gt: Path):
-    for fpath in fpaths_gt:
-        with Image.open(fpath) as f:
-            gt = np.asarray(f, dtype=np.uint8)
-        yield gt
 
 
 def _grouper(iterable, n, fillvalue=None):
@@ -256,16 +248,3 @@ def cli(input, output, config, model_id):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
-
-
-# cfg.merge_from_file("config_local.yaml")
-# with open("input_train.yml") as fid:
-    # idict = CN.load_cfg(fid)
-
-# intersection = pred[pred == gt]
-
-# imid, img, gt = next(iter(iter_dataset(datasetinfo)))
-# n_t_i, _ = np.histogram(gt, bins=bins_class)# [n_classes,]
-# n_p_i, _ = np.histogram(pred, bins=bins_class)# [n_classes,]
-# n_tp_i, _ = np.histogram(intersection, bins=bins_class)#[n_classes,]
-# n_union_i = n_t_i + n_p_i - n_tp_i
