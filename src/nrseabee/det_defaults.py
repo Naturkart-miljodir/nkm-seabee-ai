@@ -19,6 +19,12 @@ _C.DPATH_RESULTS = "/results"
 # Directory for pretrained models
 _C.DPATH_PRETRAINED = "/nr/samba/jo/pro/SeaBee/pretrained_models/detection/"
 
+_C.MINIO = CN()
+_C.MINIO.USE = False
+_C.MINIO.URL = "https://storage.seabee.sigma2.no"
+_C.MINIO.BUCKET_MODELS = "models"
+_C.MINIO.BUCKET_PRETRAINED = "models_pretrained"
+
 _C.NUM_WORKERS = 4
 
 # %% DATASET

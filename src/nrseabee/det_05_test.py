@@ -9,9 +9,7 @@ from yacs.config import CfgNode as CN
 from nrseabee.det_defaults import get_cfg_defaults
 from nrseabee.utils import util_io
 
-import torchvision
-from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
-from nrseabee.model.model_multitask_rcnn import MyMultitaskRoIHeads
+from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask
 import time
 import json
 import cv2
@@ -29,7 +27,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     print(f"Predictions to be saved in {str(dpath_result)}")
     datasetinfo = idict.dataset
 
-    device = torch.device(cfg.TEST.DEVICE)
+    device = torch.device(cfg.TEST.DEVICE if torch.cuda.is_available() else "cpu")
 
     score_threshold = idict.score_threshold
     tile_expand = datasetinfo.tile_expand  # [pixels] How much overlap the sub-images (patches) have on each side
@@ -47,11 +45,8 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
 
     # %% MODEL
-    # Create a new model with the extended, multi-task-handling RoiHeads
-    model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(weights='DEFAULT', trainable_backbone_layers=5, min_size=224, max_size=224)  # Note that min_size/max_size will be overwritten
-    model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, len(cfg.DATASET.CLASSES)+1)
-    old_head = model.roi_heads
-    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=2000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, use_batched_nms=use_batched_nms)
+    # Create a model with the extended, multi-task-handling RoiHeads ..
+    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
     # .. and then load its state from file
     state_dict, meta, model_cfg = util_io.load_model(fpath_model, map_location=device)
     model.load_state_dict(state_dict)
@@ -71,8 +66,14 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         subtask_classes = class_subtask_name_to_classes[subtask_name]
         coco[subtask_name] = [{"id": i, "name": str(subtask_classes[i])} for i in range(len(subtask_classes))]
 
-    fn_coco = datasetinfo.test.fpaths_coco[0]
-    im_dir = datasetinfo.test.dpaths_img[0]
+    if 'test' in datasetinfo:
+        # If test set is specified, use that ..
+        fn_coco = datasetinfo.test.fpaths_coco[0]
+        im_dir = datasetinfo.test.dpaths_img[0]
+    else:
+        # .. else use the validation set
+        fn_coco = datasetinfo.val.fpaths_coco[0]
+        im_dir = datasetinfo.val.dpaths_img[0]
 
     with open(fn_coco, 'r') as f:
         coco_input = json.load(f)

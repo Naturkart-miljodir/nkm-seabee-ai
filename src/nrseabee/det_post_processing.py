@@ -1,6 +1,6 @@
 import rasterio
 from pathlib import Path
-from nrseabee.seg_defaults import get_cfg_defaults
+from nrseabee.det_defaults import get_cfg_defaults
 from yacs.config import CfgNode as CN
 import click
 import json
