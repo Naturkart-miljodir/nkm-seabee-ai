@@ -1,5 +1,7 @@
 import csv
+import itertools
 
+import torch
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
@@ -129,26 +131,74 @@ def compute_seg_scores(n_t_i, n_tp_i, n_union_i):
     pA = float(n_tp_i.sum()/n_t_i.sum())*100
     # MA
     mA = float(np.nansum(accs) / n_valid_class)
-
     # mIU
     mIU = float(np.nansum(ious) / n_valid_class)
     # fIU
     fIU = float(np.nansum(ious * (n_t_i / n_t_i.sum())))
     return accs, ious, pA, mA, mIU, fIU
 
+def _grouper(iterable, n, fillvalue=None):
+    iters = [iter(iterable)]*n
+    return itertools.zip_longest(*iters, fillvalue=fillvalue)
 
-# %% I/O
-def read_fpath_txt(fpath_txt):
-    with open(fpath_txt) as f:
-        flist_img = [line.rstrip() for line in f]
-    return flist_img
 
-def save_to_csv(dict_score, fpath, precision=2):
-    with open(fpath, 'w') as f:
-        w = csv.writer(f)# w = csv.writer(sys.stderr)
-        w.writerow(dict_score.keys())
-        w.writerow(map(lambda x: (round(x, precision)), dict_score.values()))
-        print(f"saved: {fpath}")
+def _compute_sliding_windows(img_shape, stride, wsize):
+    '''
+    img_shape[0]: height
+    img_shape[1]: width
+    ceil((in + padding*2 -(win-1)-1) /stride)+ 1
+    NB: hs, ws may not be monotonically increasing
+    return: [(x,y), (x,y), ...]
+    '''
+    hs = np.arange(0, img_shape[0]-wsize[0], stride, dtype=int)
+    ws = np.arange(0, img_shape[1]-wsize[1], stride, dtype=int)
+    hs = np.append(hs, img_shape[0]-wsize[0])
+    ws = np.append(ws, img_shape[1]-wsize[1])
+    return [(h, w) for h in hs for w in ws]
+
+def predict_one_img_merge_mode(model, img, opt, n_classes, device):
+    '''
+    img: original large image, predict on smaller tiles and merge
+    no scale version, to use scale: check older version
+    opt: cfg.TEST
+    '''
+    pred_class = np.zeros(img.shape[:2] + (n_classes, ))
+    h, w = opt.SIZE
+    xys_all = _compute_sliding_windows(img.shape[:2], stride=opt.STRIDE, wsize=(h, w))
+
+    with torch.no_grad():
+        for xys in _grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
+            xys = [(x,y) for x,y in xys if x is not None]
+
+            image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) for x, y in xys]# C, H, W
+            imgs_flip = [image_patch[:, ::-1, :] for image_patch in image_patches]
+            imgs_mirror = [image_patch[:, :, ::-1] for image_patch in image_patches]
+
+            image_patches = np.concatenate((image_patches, imgs_flip, imgs_mirror), axis=0)
+            image_patches = torch.from_numpy(image_patches).type(torch.FloatTensor).to(device=device)
+
+            outs = model(image_patches)
+            outs = outs.data.cpu().numpy()
+            b = outs.shape[0]
+
+            # orginal
+            for out, (x, y) in zip(outs[:b // 3, :, :, :], xys):
+                out = out.transpose((1, 2, 0))
+                pred_class[x:x + w, y:y + h, :] += out
+            # v-flip
+            for out, (x, y) in zip(outs[b // 3:2 * b // 3, :, :, :], xys):
+                out = out[:, ::-1, :]
+                out = out.transpose((1, 2, 0))
+                pred_class[x:x + w, y:y + h, :] += out
+            # h-flip
+            for out, (x, y) in zip(outs[2 * b // 3: b, :, :, :], xys):
+                out = out[:, :, ::-1]
+                out = out.transpose((1, 2, 0))
+                pred_class[x:x + w, y:y + h, :] += out
+            del (outs)
+
+        pred = np.argmax(pred_class, axis=-1)
+    return pred
 
 # %% PLOT
 def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):

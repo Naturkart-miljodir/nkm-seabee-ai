@@ -17,7 +17,6 @@ from yacs.config import CfgNode as CN
 class ModelNotFoundError(FileNotFoundError):
     pass
 
-
 def read_tiff(
     fpath: Union[str, Path],
     bands: list = None
@@ -29,6 +28,19 @@ def read_tiff(
         else:
             img = np.dstack(([f.read(b) for b in bands]))
     return img
+
+
+def read_fpath_txt(fpath_txt):
+    with open(fpath_txt) as f:
+        flist_img = [line.rstrip() for line in f]
+    return flist_img
+
+def save_to_csv(dict_score, fpath, precision=2):
+    with open(fpath, 'w') as f:
+        w = csv.writer(f)# w = csv.writer(sys.stderr)
+        w.writerow(dict_score.keys())
+        w.writerow(map(lambda x: (round(x, precision)), dict_score.values()))
+        print(f"saved: {fpath}")
 
 
 def save_model(

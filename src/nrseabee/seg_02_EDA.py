@@ -115,12 +115,9 @@ def eda(dataset, cfg):
 
     dfEDA.iloc[:,1+len(dataset.classes)].to_markdown(dpath_eda / "eda_count.txt")
     dfEDA.iloc[:,-len(dataset.classes):].to_markdown(dpath_eda / "eda_percent.txt")
-    # fpath_report = dpath_eda / "summary.csv"
-    # dfEDA.to_markdown(fpath_report)
-    # with open(fpath_report, "w") as f:
-        # f.write(dfEDA.to_markdown())
-    # print(f"Report is written to: {fpath_report}")
-    # dfEDA.to_csv(fpath_csv, sep='\t')
+    fpath_report = dpath_eda / "summary.csv"
+    dfEDA.to_markdown(fpath_report)
+    print(f"Report is written to: {fpath_report}")
     print(tabulate(dfEDA.iloc[:,-len(dataset.classes):], headers="keys", tablefmt="psql"))
 
 

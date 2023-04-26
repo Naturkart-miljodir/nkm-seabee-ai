@@ -11,8 +11,8 @@ import torch
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
-from nrseabee.utils.util_io import read_tiff
+from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, _grouper, _compute_sliding_windows, predict_one_img_merge_mode
+from nrseabee.utils.util_io import read_tiff, save_to_csv
 from nrseabee.utils import util_io
 
 
@@ -32,70 +32,6 @@ def iter_dataset(datasetinfo: CN):
         gt = None if fpath_gt is None else read_tiff(fpath_gt)
         yield imid, img, gt
 
-
-def _grouper(iterable, n, fillvalue=None):
-    iters = [iter(iterable)]*n
-    return itertools.zip_longest(*iters, fillvalue=fillvalue)
-
-
-def _compute_sliding_windows(img_shape, stride, wsize):
-    '''
-    ceil((in + padding*2 -(win-1)-1) /stride)+ 1
-    NB: xs, ys may not be monotonically increasing
-    return: [(x,y), (x,y), ...]
-    '''
-    xs = np.arange(0, img_shape[0]-wsize[0], stride, dtype=int)
-    ys = np.arange(0, img_shape[1]-wsize[1], stride, dtype=int)
-    xs=np.append(xs, img_shape[0]-wsize[0])
-    ys=np.append(ys, img_shape[1]-wsize[1])
-    return [(x, y) for x in xs for y in ys]
-
-
-def predict_one_img_merge_mode(model, img, opt, n_classes, device):
-    '''
-    img: original large image, predict on smaller tiles and merge
-    no scale version, to use scale: check older version
-    opt: cfg.TEST
-    '''
-    pred_class = np.zeros(img.shape[:2] + (n_classes, ))  # (h,w, n_classes)
-    h, w = opt.SIZE
-    xys_all = _compute_sliding_windows(img.shape[:2],
-                                       stride=opt.STRIDE,
-                                       wsize=(h, w))  # [(x,y), (x,y),...]
-
-    with torch.no_grad():
-        for xys in _grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
-            xys = [(x,y) for x,y in xys if x is not None] # remove (None,None) if any
-
-            image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) for x, y in xys]# C, H, W
-            imgs_flip = [image_patch[:, ::-1, :] for image_patch in image_patches]# len: bs if not the end
-            imgs_mirror = [image_patch[:, :, ::-1] for image_patch in image_patches]
-
-            image_patches = np.concatenate((image_patches, imgs_flip, imgs_mirror), axis=0)# (3*bs,C,H,W)
-            image_patches = torch.from_numpy(image_patches).type(torch.FloatTensor).to(device=device)
-
-            outs = model(image_patches)
-            outs = outs.data.cpu().numpy()
-            b = outs.shape[0]
-
-            # orginal
-            for out, (x, y) in zip(outs[:b // 3, :, :, :], xys):
-                out = out.transpose((1, 2, 0))
-                pred_class[x:x + w, y:y + h, :] += out
-            # v-flip
-            for out, (x, y) in zip(outs[b // 3:2 * b // 3, :, :, :], xys):
-                out = out[:, ::-1, :]
-                out = out.transpose((1, 2, 0))
-                pred_class[x:x + w, y:y + h, :] += out
-            # h-flip
-            for out, (x, y) in zip(outs[2 * b // 3: b, :, :, :], xys):
-                out = out[:, :, ::-1]
-                out = out.transpose((1, 2, 0))
-                pred_class[x:x + w, y:y + h, :] += out
-            del (outs)
-
-        pred = np.argmax(pred_class, axis=-1)
-    return pred
 
 
 def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
