@@ -91,7 +91,7 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
         if min_hw < min(WIN):
             WIN = (min_hw, min_hw)
 
-        hws_all = _compute_sliding_windows((raster_h, raster_w), stride=int(min_hw*0.95), wsize=WIN)
+        hws_all = _compute_sliding_windows((raster_h, raster_w), stride=int(min(WIN)*0.95), wsize=WIN)
         print(f"working on: {fpath_img.name} --> {len(hws_all)} tiles")
 
         pred_final = np.zeros((raster_h, raster_w))
