@@ -52,7 +52,8 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
 
     if n_bands == 3:
         cfg.TRAIN.PRE_NORM = True
-        MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+        mean = cfg.DATASET.MEAN
+        std = cfg.DATASET.STD
     else:
         cfg.TRAIN.PRE_NORM = False
 
@@ -81,29 +82,29 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
     odict.images = CN()
     odict.classes = meta["classes"]
     odict.codes = meta["codes"]
-    WIN = (4000, 5000)
+    win_size = cfg.DATASET.WIN_SIZE
     for img_id, fpath_img in pairs_img:
         with rasterio.open(fpath_img) as f:
             raster_h = f.meta["height"]
             raster_w = f.meta["width"]
             min_hw = min(raster_h, raster_w)
 
-        if min_hw < min(WIN):
-            WIN = (min_hw, min_hw)
+        if min_hw < min(win_size):
+            win_size = (min_hw, min_hw)
 
-        hws_all = _compute_sliding_windows((raster_h, raster_w), stride=int(min(WIN)*0.95), wsize=WIN)
+        hws_all = _compute_sliding_windows((raster_h, raster_w), stride=int(min(win_size)*0.95), wsize=win_size)
         print(f"working on: {fpath_img.name} --> {len(hws_all)} tiles")
 
         pred_final = np.zeros((raster_h, raster_w))
         for i, hw in enumerate(hws_all):
-            for img, mask in iter_get_tiled_img(fpath_img, bands, window=(hw[1], hw[0], WIN[1], WIN[0])):
+            for img, mask in iter_get_tiled_img(fpath_img, bands, window=(hw[1], hw[0], win_size[1], win_size[0])):
                 if mask.any():
                     img = (np.float32(img) / 255.)
                     if cfg.TRAIN.PRE_NORM:
-                        img = (img - MEAN) / STD
+                        img = (img - mean) / std
 
                     pred = predict_one_img_merge_mode(model, img, cfg.TEST, len(meta["classes"]), device)
-                    pred_final[hw[0]:hw[0]+WIN[0], hw[1]:hw[1]+WIN[1]] = pred.copy()
+                    pred_final[hw[0]:hw[0]+win_size[0], hw[1]:hw[1]+win_size[1]] = pred.copy()
             if i % 10 == 0:
                 print(f"{i}/{len(hws_all)}")
 

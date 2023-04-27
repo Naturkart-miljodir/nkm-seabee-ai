@@ -57,7 +57,8 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     if idict.dataset.n_bands > 3:
         cfg.TRAIN.PRE_NORM = False
     else:
-        MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+        mean = cfg.DATASET.MEAN
+        std = cfg.DATASET.STD
 
     device = torch.device(cfg.TEST.DEVICE)
 
@@ -87,7 +88,7 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     for imid, img, gt in iter_dataset(datasetinfo):
         img = (np.float32(img) / 255.)
         if cfg.TRAIN.PRE_NORM:
-            img = (img - MEAN) / STD
+            img = (img - mean) / std
 
         pred = predict_one_img_merge_mode(
             model, img, cfg.TEST, len(meta["classes"]), device)
