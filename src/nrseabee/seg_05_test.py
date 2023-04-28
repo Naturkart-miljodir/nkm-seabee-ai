@@ -105,8 +105,8 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         )
         gt = gt.astype(np.uint8)
 
-        gt_show = np.where(gt != 255, gt, len(odataset.classes))
-        pred_show = np.where(gt != 255, pred, len(odataset.classes))
+        gt_show = np.where(gt!=cfg.DATASET.IGNORE_INDEX, gt, cfg.DATASET.IGNORE_INDEX)
+        pred_show = np.where(gt!=cfg.DATASET.IGNORE_INDEX, pred, cfg.DATASET.IGNORE_INDEX)
 
         n_t_i, n_tp_i, n_union_i = compute_counts(
             gt_show, pred_show, bins_class
