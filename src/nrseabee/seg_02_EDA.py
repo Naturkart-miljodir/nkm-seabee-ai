@@ -113,10 +113,12 @@ def eda(dataset, cfg):
         if a < b * 0.1:
             print(f"Warning: class {k} is {a:.2f}% in Train, but {b:.2f}% in Test!!")
 
-    fpath_csv = dpath_eda / "summary.csv"
-    dfEDA.to_csv(fpath_csv)
-    print(tabulate(dfEDA, headers="keys", tablefmt="psql"))
-    print(f"Report is written to: {fpath_csv}")
+    dfEDA.iloc[:,1+len(dataset.classes)].to_markdown(dpath_eda / "eda_count.txt")
+    dfEDA.iloc[:,-len(dataset.classes):].to_markdown(dpath_eda / "eda_percent.txt")
+    fpath_report = dpath_eda / "summary.csv"
+    dfEDA.to_markdown(fpath_report)
+    print(f"Report is written to: {fpath_report}")
+    print(tabulate(dfEDA.iloc[:,-len(dataset.classes):], headers="keys", tablefmt="psql"))
 
 
 # %% CLI

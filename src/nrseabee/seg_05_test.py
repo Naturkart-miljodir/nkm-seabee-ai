@@ -11,15 +11,14 @@ import torch
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import read_fpath_txt, compute_counts, compute_seg_scores, save_to_csv
-from nrseabee.utils.util_io import read_tiff
+from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, predict_one_img_merge_mode
+from nrseabee.utils.util_io import read_tiff, save_to_csv
 from nrseabee.utils import util_io
 
 
 # %% FUNC
 def iter_dataset(datasetinfo: CN):
     root = datasetinfo.get("root")
-    #  for imid in datasetinfo.test_areas:
     for imid, iminfo in datasetinfo.images.items():
         if "test_areas" in datasetinfo and imid not in datasetinfo.test_areas:
             continue
@@ -29,81 +28,10 @@ def iter_dataset(datasetinfo: CN):
             fpath_img = Path(root) / iminfo.image_path
             if fpath_gt is not None:
                 fpath_gt = Path(root) / iminfo.annotation_path
-        img = read_tiff(fpath_img)
+        img = read_tiff(fpath_img, datasetinfo.bands)
         gt = None if fpath_gt is None else read_tiff(fpath_gt)
         yield imid, img, gt
 
-
-def generate_testGT(fpaths_gt: Path):
-    for fpath in fpaths_gt:
-        with Image.open(fpath) as f:
-            gt = np.asarray(f, dtype=np.uint8)
-        yield gt
-
-
-def _grouper(iterable, n, fillvalue=None):
-    iters = [iter(iterable)]*n
-    return itertools.zip_longest(*iters, fillvalue=fillvalue)
-
-
-def _compute_sliding_windows(img_shape, stride, wsize):
-    '''
-    ceil((in + padding*2 -(win-1)-1) /stride)+ 1
-    NB: xs, ys may not be monotonically increasing
-    return: [(x,y), (x,y), ...]
-    '''
-    xs = np.arange(0, img_shape[0]-wsize[0], stride, dtype=int)
-    ys = np.arange(0, img_shape[1]-wsize[1], stride, dtype=int)
-    xs=np.append(xs, img_shape[0]-wsize[0])
-    ys=np.append(ys, img_shape[1]-wsize[1])
-    return [(x, y) for x in xs for y in ys]
-
-
-def predict_one_img_merge_mode(model, img, opt, n_classes, device):
-    '''
-    img: original large image, predict on smaller tiles and merge
-    no scale version, to use scale: check older version
-    opt: cfg.TEST
-    '''
-    pred_class = np.zeros(img.shape[:2] + (n_classes, ))  # (h,w, n_classes)
-    h, w = opt.SIZE
-    xys_all = _compute_sliding_windows(img.shape[:2],
-                                       stride=opt.STRIDE,
-                                       wsize=(h, w))  # [(x,y), (x,y),...]
-
-    with torch.no_grad():
-        for xys in _grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
-            xys = [(x,y) for x,y in xys if x is not None] # remove (None,None) if any
-
-            image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) for x, y in xys]# C, H, W
-            imgs_flip = [image_patch[:, ::-1, :] for image_patch in image_patches]# len: bs if not the end
-            imgs_mirror = [image_patch[:, :, ::-1] for image_patch in image_patches]
-
-            image_patches = np.concatenate((image_patches, imgs_flip, imgs_mirror), axis=0)# (3*bs,C,H,W)
-            image_patches = torch.from_numpy(image_patches).type(torch.FloatTensor).to(device=device)
-
-            outs = model(image_patches)
-            outs = outs.data.cpu().numpy()
-            b = outs.shape[0]
-
-            # orginal
-            for out, (x, y) in zip(outs[:b // 3, :, :, :], xys):
-                out = out.transpose((1, 2, 0))
-                pred_class[x:x + w, y:y + h, :] += out
-            # v-flip
-            for out, (x, y) in zip(outs[b // 3:2 * b // 3, :, :, :], xys):
-                out = out[:, ::-1, :]
-                out = out.transpose((1, 2, 0))
-                pred_class[x:x + w, y:y + h, :] += out
-            # h-flip
-            for out, (x, y) in zip(outs[2 * b // 3: b, :, :, :], xys):
-                out = out[:, :, ::-1]
-                out = out.transpose((1, 2, 0))
-                pred_class[x:x + w, y:y + h, :] += out
-            del (outs)
-
-        pred = np.argmax(pred_class, axis=-1)
-    return pred
 
 
 def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
@@ -129,7 +57,8 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     if idict.dataset.n_bands > 3:
         cfg.TRAIN.PRE_NORM = False
     else:
-        MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+        mean = cfg.DATASET.MEAN
+        std = cfg.DATASET.STD
 
     device = torch.device(cfg.TEST.DEVICE)
 
@@ -152,14 +81,14 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     odataset.classes = meta["classes"]
     odataset.codes = meta["codes"]
     bins_class = np.arange(0, len(meta["classes"])+1)  # len: n_classes+1
-    n_t_i_accum = np.zeros((len(meta["classes"]),))
-    n_tp_i_accum = np.zeros((len(meta["classes"]),))
-    n_union_i_accum = np.zeros((len(meta["classes"]),))
+    n_t_i_accum = np.zeros((len(meta["classes"])))
+    n_tp_i_accum = np.zeros((len(meta["classes"])))
+    n_union_i_accum = np.zeros((len(meta["classes"])))
     # %% SAVE PRED
     for imid, img, gt in iter_dataset(datasetinfo):
         img = (np.float32(img) / 255.)
         if cfg.TRAIN.PRE_NORM:
-            img = (img - MEAN) / STD
+            img = (img - mean) / std
 
         pred = predict_one_img_merge_mode(
             model, img, cfg.TEST, len(meta["classes"]), device)
@@ -176,41 +105,34 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         )
         gt = gt.astype(np.uint8)
 
+        gt_show = np.where(gt!=cfg.DATASET.IGNORE_INDEX, gt, cfg.DATASET.IGNORE_INDEX)
+        pred_show = np.where(gt!=cfg.DATASET.IGNORE_INDEX, pred, cfg.DATASET.IGNORE_INDEX)
+
         n_t_i, n_tp_i, n_union_i = compute_counts(
-            gt, pred, bins_class
+            gt_show, pred_show, bins_class
         )
 
         n_t_i_accum += n_t_i
         n_tp_i_accum += n_tp_i
         n_union_i_accum += n_union_i
 
-    pA, mA, mIU, fIU = compute_seg_scores(
+    accs, ious, pA, mA, mIU, fIU = compute_seg_scores(
         n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
     dict_ACC_IU = {key: value for key, value in zip(
         ["pA", "mA", "mIU", "fIU"], [pA, mA, mIU, fIU])}
 
-    ious = np.divide(
-        n_tp_i_accum,
-        n_union_i_accum,
-        out=np.zeros_like(n_tp_i_accum),
-        where=n_union_i_accum != 0)
     dict_IUs = {
         key: value for key,
         value in zip(
             meta["classes"],
-            ious * 100)}
+            ious)}
 
-    accs = np.divide(
-        n_tp_i_accum,
-        n_t_i_accum,
-        out=np.zeros_like(n_tp_i_accum),
-        where=n_t_i_accum != 0)
     dict_ACCs = {
         key: value for key,
         value in zip(
             meta["classes"],
-            accs * 100)}
+            accs)}
     # print
     print("***************")
     print("Total scores:")
@@ -263,16 +185,3 @@ def cli(input, output, config, model_id):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
-
-
-# cfg.merge_from_file("config_local.yaml")
-# with open("input_train.yml") as fid:
-    # idict = CN.load_cfg(fid)
-
-# intersection = pred[pred == gt]
-
-# imid, img, gt = next(iter(iter_dataset(datasetinfo)))
-# n_t_i, _ = np.histogram(gt, bins=bins_class)# [n_classes,]
-# n_p_i, _ = np.histogram(pred, bins=bins_class)# [n_classes,]
-# n_tp_i, _ = np.histogram(intersection, bins=bins_class)#[n_classes,]
-# n_union_i = n_t_i + n_p_i - n_tp_i

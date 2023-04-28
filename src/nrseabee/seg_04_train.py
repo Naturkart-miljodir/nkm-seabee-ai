@@ -14,7 +14,6 @@ from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
-from nrseabee.loss.seabee_Loss import ACW_loss
 from nrseabee.loss.combo_loss import ComboLoss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
 from nrseabee.utils.util_io import save_model, export_model, model_exists
@@ -163,7 +162,7 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
     print(f"* Acc: {avg_acc.val:.3f}, IOU: {avg_iou.val:.3f}")
     return (avg_val_loss.val, avg_acc.val, avg_iou.val)
 
-def load_model(idict, cfg):
+def load_model_train(idict, cfg):
     model_name = idict.model.network
     in_channels = idict.dataset.n_bands
     n_classes = len(idict.dataset.classes)
@@ -185,7 +184,8 @@ def load_model(idict, cfg):
 
     # use pretrained oslo model
     if dpath_pretrained:
-        ds = "Multi" if in_channels > 3 else "RGB"
+        assert in_channels in [3,5], "pretrained oslo models only support bands of 3 or 5. consider to change DPATH_PRETRAINED to null"
+        ds = "MSI" if in_channels == 5 else "RGB"
         name = model_name.upper()
         fpath_model_pretrained = str(dpath_pretrained) + f"/{ds}_{name}.pth"
         print(f"Loading: {fpath_model_pretrained}")
@@ -222,7 +222,7 @@ def train_model(dpath_output, idict, cfg):
     ])
 
     # %% LOAD MODEL
-    model = load_model(idict, cfg)
+    model = load_model_train(idict, cfg)
     model.to(device)
 
     # %% DATALOADER
