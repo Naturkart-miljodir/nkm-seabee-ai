@@ -11,7 +11,7 @@ import torch
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import _grouper, _compute_sliding_windows, predict_one_img_merge_mode
+from nrseabee.utils.util_seg import compute_sliding_windows, predict_one_img_merge_mode
 from nrseabee.utils import util_io
 
 # %% FUNC
@@ -92,7 +92,7 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
         if min_hw < min(win_size):
             win_size = (min_hw, min_hw)
 
-        hws_all = _compute_sliding_windows((raster_h, raster_w), stride=int(min(win_size)*0.95), wsize=win_size)
+        hws_all = compute_sliding_windows((raster_h, raster_w), stride=int(min(win_size)*0.95), wsize=win_size)
         print(f"working on: {fpath_img.name} --> {len(hws_all)} tiles")
 
         pred_final = np.zeros((raster_h, raster_w))

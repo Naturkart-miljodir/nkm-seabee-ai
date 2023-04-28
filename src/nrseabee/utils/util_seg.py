@@ -137,12 +137,12 @@ def compute_seg_scores(n_t_i, n_tp_i, n_union_i):
     fIU = float(np.nansum(ious * (n_t_i / n_t_i.sum())))
     return accs, ious, pA, mA, mIU, fIU
 
-def _grouper(iterable, n, fillvalue=None):
+def grouper(iterable, n, fillvalue=None):
     iters = [iter(iterable)]*n
     return itertools.zip_longest(*iters, fillvalue=fillvalue)
 
 
-def _compute_sliding_windows(img_shape, stride, wsize):
+def compute_sliding_windows(img_shape, stride, wsize):
     '''
     img_shape[0]: height
     img_shape[1]: width
@@ -164,10 +164,10 @@ def predict_one_img_merge_mode(model, img, opt, n_classes, device):
     '''
     pred_class = np.zeros(img.shape[:2] + (n_classes, ))
     h, w = opt.SIZE
-    xys_all = _compute_sliding_windows(img.shape[:2], stride=opt.STRIDE, wsize=(h, w))
+    xys_all = compute_sliding_windows(img.shape[:2], stride=opt.STRIDE, wsize=(h, w))
 
     with torch.no_grad():
-        for xys in _grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
+        for xys in grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
             xys = [(x,y) for x,y in xys if x is not None]
 
             image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) for x, y in xys]# C, H, W

@@ -11,7 +11,7 @@ import torch
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, _grouper, _compute_sliding_windows, predict_one_img_merge_mode
+from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, predict_one_img_merge_mode
 from nrseabee.utils.util_io import read_tiff, save_to_csv
 from nrseabee.utils import util_io
 
