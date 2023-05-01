@@ -24,13 +24,13 @@ def convert2code_raster_mask_nodata(dpath_result, idict, cfg):
         with rasterio.open(fpath_pred, "r") as src:
             pred = src.read(1)
 
-        pred_code = np.zeros_like(pred).astype(np.uint16)
+        pred_code = np.zeros_like(pred).astype(np.uint32)
         for i, code in enumerate(codes):
             pred_code[pred == i] = code
 
         pred_code[mask==0] = 0
 
-        profile.update(count=1, dtype=np.uint16, nodata=0)
+        profile.update(count=1, dtype=np.uint32, nodata=0)
         fpath_output = Path(dpath_result) / fpath_img.name
 
         with rasterio.open(fpath_output, "w", **profile) as dst:
