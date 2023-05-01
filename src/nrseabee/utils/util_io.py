@@ -7,6 +7,7 @@ import shutil
 from typing import Union
 from urllib.parse import urlparse
 import zipfile
+import csv
 
 import numpy as np
 import rasterio
