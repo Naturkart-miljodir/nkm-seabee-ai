@@ -49,16 +49,50 @@
             <prop k="stops" v="0.0909091;0,0,0,255:0.181818;124,79,0,255:0.272727;124,252,0,255:0.363636;255,0,0,255:0.454545;228,249,154,255:0.545455;211,211,211,255:0.636364;255,215,0,255:0.818182;255,0,255,255:0.909091;60,179,113,255"/>
           </colorramp>
           <item value="0" label="&lt;= 0" color="#d2b48c" alpha="255"/>
-          <item value="1" label="0 - 1" color="#000000" alpha="255"/>
-          <item value="2" label="1 - 2" color="#7c4f00" alpha="255"/>
-          <item value="3" label="2 - 3" color="#7cfc00" alpha="255"/>
-          <item value="4" label="3 - 4" color="#ff0000" alpha="255"/>
-          <item value="5" label="4 - 5" color="#e4f99a" alpha="255"/>
-          <item value="6" label="5 - 6" color="#d3d3d3" alpha="255"/>
-          <item value="7" label="6 - 7" color="#ffd700" alpha="255"/>
-          <item value="9" label="7 - 9" color="#ff00ff" alpha="255"/>
-          <item value="10" label="9 - 10" color="#3cb371" alpha="255"/>
-          <item value="inf" label="> 10" color="#ffa500" alpha="255"/>
+          <item value="10" label="ALGAE" color="#0091ff" alpha="255"/>
+          <item value="11" label="MAERL" color="#757472" alpha="255"/>
+          <item value="12" label="URCHIN" color="#ff0000" alpha="255"/>
+          <item value="13" label="BEACHCAST" color="#e67b09" alpha="255"/>
+          <item value="14" label="ANGIO" color="#2da12b" alpha="255"/>
+          <item value="15" label="WOOD" color="#a1952b" alpha="255"/>
+          <item value="16" label="GRASS" color="#c1f507" alpha="255"/>
+          <item value="17" label="ROCK" color="#b5b5b3" alpha="255"/>
+          <item value="18" label="SEDIMENT" color="#ffff00" alpha="255"/>
+          <item value="19" label="ANTHRO" color="#000000" alpha="255"/>
+          <item value="1010" label="BROWN" color="#6e5400" alpha="255"/>
+          <item value="1011" label="GREEN" color="#19b01b" alpha="255"/>
+          <item value="1013" label="TURF" color="#9e219a" alpha="255"/>
+          <item value="1110" label="MAERL" color="#757472" alpha="255"/>
+          <item value="1210" label="URCHIN" color="#ff0000" alpha="255"/>
+          <item value="1310" label="BEACHCAST_BROWN" color="#e67b09" alpha="255"/>
+          <item value="1311" label="BEACHCAST_ANGIO" color="#03fcba" alpha="255"/>
+          <item value="1410" label="ANGIO" color="#2da12b" alpha="255"/>
+          <item value="1510" label="WOOD" color="#a1952b" alpha="255"/>
+          <item value="1610" label="GRASS" color="#c1f507" alpha="255"/>
+          <item value="1710" label="BOULDER" color="#b5b5b3" alpha="255"/>
+          <item value="1711" label="COBBLE" color="#b5b5b3" alpha="255"/>
+          <item value="1712" label="GRAVEL" color="#b5b5b3" alpha="255"/>
+          <item value="1810" label="SAND" color="#ffff00" alpha="255"/>
+          <item value="1811" label="MUD" color="#ffb700" alpha="255"/>
+          <item value="1910" label="ANTHRO" color="#000000" alpha="255"/>
+          <item value="101011" label="CHOFI" color="#C7D58E" alpha="255"/>
+          <item value="101013" label="LAMHY" color="#C17094" alpha="255"/>
+          <item value="101015" label="PELCA" color="#5EB9D3" alpha="255"/>
+          <item value="101016" label="SACLA" color="#638A9C" alpha="255"/>
+          <item value="101017" label="FUCSE" color="#638A9C" alpha="255"/>
+          <item value="101018" label="ASCNO" color="#6A4735" alpha="255"/>
+          <item value="101020" label="FUCVE" color="#C224CC" alpha="255"/>
+          <item value="101310" label="TURF" color="#9e219a" alpha="255"/>
+          <item value="131010" label="BEACHCAST_BROWN" color="#e67b09" alpha="255"/>
+          <item value="141010" label="ZOSMA" color="#6F9536" alpha="255"/>
+          <item value="151010" label="WOOD" color="#a1952b" alpha="255"/>
+          <item value="161010" label="GRASS" color="#c1f507" alpha="255"/>
+          <item value="171010" label="BOULDER" color="#b5b5b3" alpha="255"/>
+          <item value="171012" label="BOULDER_LAV" color="#7791C4" alpha="255"/>
+          <item value="171112" label="COBBLE" color="#b5b5b3" alpha="255"/>
+          <item value="171210" label="GRAVEL" color="#b5b5b3" alpha="255"/>
+          <item value="181010" label="SAND" color="#ffff00" alpha="255"/>
+          <item value="191010" label="ANTHRO" color="#000000" alpha="255"/>
           <rampLegendSettings prefix="" suffix="" maximumLabel="" minimumLabel="" orientation="2" direction="0">
             <numericFormat id="basic">
               <Option type="Map">
