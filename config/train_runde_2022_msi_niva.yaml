@@ -11,7 +11,7 @@ dataset:
     images:
         # bands: [0,1,2] #not supported yet
         image_1:
-            image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_5bands.tif
+            image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_NIRRERGB.tif
     annotations: 2022-08-31_Remoy_Annotation.gpkg
     test_areas: [4]
     val_areas: [5]
