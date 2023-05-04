@@ -174,18 +174,21 @@ def pre_process_annotation(idict, cfg):
             cfg.DATASET.IGNORE_INDEX,
             area_meta
         )
-        if (np.all(anno_mask == cfg.DATASET.IGNORE_INDEX) and
-           id_subarea not in dataset.test_areas):
+        if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
             continue
 
-        valid_subareas.append(id_subarea)
-        
         img_subarea = extract_image_subarea(dataset, 
                                             area_meta, 
                                             image_meta["n_bands"])
+        nodata_value = idict["dataset"].get("nodata")
+
+        anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
+        if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
+            continue
+
+        valid_subareas.append(id_subarea)
 
         # Output images
-        nodata_value = idict["dataset"].get("nodata")
         profile.update(compress="lzw", 
                        count=img_subarea.shape[0],
                        height=area_meta["height"],
@@ -204,7 +207,6 @@ def pre_process_annotation(idict, cfg):
         profile.update(count=1, 
                        nodata=cfg.DATASET.IGNORE_INDEX, 
                        dtype=anno_mask.dtype)
-        anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
 
         output_anno_name = Path.joinpath(output_anno_path, "subarea_" +
                                          str(id_subarea) + ".tif")
