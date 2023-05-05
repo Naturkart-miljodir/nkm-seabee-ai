@@ -18,6 +18,16 @@ spec:
             value: "models"
           - name: MINIO_BUCKET_PRETRAINED
             value: "pretrained"
+          - name: MINIO_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: nrminio-cred
+                key: accessKey
+          - name: MINIO_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: nrminio-cred
+                key: secretKey
         args:
             - /data/work/output.yml
             - /home/seabee/config/input_oslofjord_kube.yml
