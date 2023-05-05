@@ -59,7 +59,7 @@ segmentation_production() {
     echo "segmentation production"
     run_pl $1 $2 \
         nrseabee_seg_preproc \
-        nrseabee_seg_test \
+        nrseabee_seg_production \
         nrseabee_seg_postproc
 }
 
