@@ -136,7 +136,7 @@ def export_model(
 
     if cfg.MINIO.USE:
         try:
-            export_to_minio(dpath_export, cfg)
+            export_to_minio(dpath_export, model_id, cfg)
         except Exception as e:
             print(e)
             print("ERROR: Failed to export model")
@@ -171,7 +171,7 @@ def import_model(
             fpath = import_from_minio(model_id, cfg, pretrained)
         except Exception as e:
             print(e)
-            print("ERROR: Failed to import model from minio")
+            print(f"WARNING: Failed to import model '{model_id}' from minio")
         else:
             fpath_model = fpath if fpath.exists() else fpath_model
     if not fpath_model.exists():
@@ -216,7 +216,7 @@ def get_minio_client(cfg: CN):
     )
 
 
-def export_to_minio(model_path: Union[Path, str], cfg: CN):
+def export_to_minio(model_path: Union[Path, str], model_id: str, cfg: CN):
     """Export model to Minio bucket
 
     Parameters
@@ -239,7 +239,7 @@ def export_to_minio(model_path: Union[Path, str], cfg: CN):
 
     minio_client.fput_object(
         bucket,
-        model_path.name,
+        f"{model_id}.zip",
         str(model_path)
     )
 
@@ -270,20 +270,24 @@ def import_from_minio(
 
     from minio import S3Error
 
+    fname_model = f"{model_id}.zip"
+
     if pretrained:
         bucket = os.environ.get(
             "MINIO_BUCKET_PRETRAINED", cfg.MINIO.BUCKET_PRETRAINED
         )
-        fpath_model = Path(cfg.DPATH_PRETRAINED) / f"{model_id}.zip"
+        fpath_model = Path(cfg.DPATH_PRETRAINED) / fname_model
     else:
         bucket = os.environ.get(
             "MINIO_BUCKET_MODELS", cfg.MINIO.BUCKET_MODELS
         )
-        fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+        fpath_model = Path(cfg.DPATH_MODELS) / fname_model
+
+    fpath_model.parent.mkdir(parents=True, exist_ok=True)
     try:
         minio_client.fget_object(
             bucket,
-            fpath_model.name,
+            fname_model,
             str(fpath_model)
         )
     except S3Error as s3e:
