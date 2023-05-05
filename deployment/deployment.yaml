@@ -30,7 +30,7 @@ spec:
                 key: secretKey
         args:
             - /data/work/output.yml
-            - /home/seabee/config/input_oslofjord_kube.yml
+            - /home/seabee/config/train_runde_2022_msi_niva_kube.yaml
         resources:
           requests:
             memory: "24G"
