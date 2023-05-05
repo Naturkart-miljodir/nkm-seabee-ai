@@ -173,7 +173,8 @@ def import_model(
             print(e)
             print(f"WARNING: Failed to import model '{model_id}' from minio")
         else:
-            fpath_model = fpath if fpath.exists() else fpath_model
+            if fpath is not None and fpath.exists():
+                fpath_model = fpath
     if not fpath_model.exists():
         raise ModelNotFoundError(model_id)
     return fpath_model
