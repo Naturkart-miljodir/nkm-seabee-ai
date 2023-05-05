@@ -96,4 +96,4 @@ Download the "minimal kubeconfig" to ~/.kube/config and run:
 
 Deploying is then possible with:
 
-  kubectl apply -d deployment
+  kubectl apply -k deployment
