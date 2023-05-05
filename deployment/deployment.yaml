@@ -17,7 +17,7 @@ spec:
           - name: MINIO_BUCKET_MODELS
             value: "models"
           - name: MINIO_BUCKET_PRETRAINED
-            value: "pretrained"
+            value: "models-pretrained"
           - name: MINIO_ACCESS_KEY
             valueFrom:
               secretKeyRef:
