@@ -15,3 +15,5 @@ VAL:
     BATCH_SIZE_PER_GPU: 2
     N_SAMPLES: 5000
     CACHE: false
+TEST:
+    DEVICE: "cuda:0"
