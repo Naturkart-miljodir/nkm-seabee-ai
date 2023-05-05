@@ -16,7 +16,9 @@ from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
 from nrseabee.loss.combo_loss import ComboLoss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
-from nrseabee.utils.util_io import save_model, export_model, model_exists
+from nrseabee.utils.util_io import (
+    load_model, save_model, import_model, export_model, model_exists
+)
 
 
 TIMESTAMP_FMT = "%Y-%m-%d-%H%M"
@@ -168,7 +170,6 @@ def load_model_train(idict, cfg):
     n_classes = len(idict.dataset.classes)
     backbone = cfg.MODEL.BACKBONE
     pretrained_local = cfg.MODEL.PRETRAINED
-    dpath_pretrained = Path(cfg.DPATH_PRETRAINED) if cfg.DPATH_PRETRAINED else False
 
     if model_name == "unet":
         from nrseabee.model.model_UNET import ResUNET
@@ -183,15 +184,28 @@ def load_model_train(idict, cfg):
         raise ValueError(f"{model_name} is not supported")
 
     # use pretrained oslo model
-    if dpath_pretrained:
-        assert in_channels in [3,5], "pretrained oslo models only support bands of 3 or 5. consider to change DPATH_PRETRAINED to null"
+
+    pretrained_id = None
+    if idict.model.get("pretrained", False):
+        pretrained_id = idict.model.pretrained
+    elif in_channels in (3, 5):
         ds = "MSI" if in_channels == 5 else "RGB"
-        name = model_name.upper()
-        fpath_model_pretrained = str(dpath_pretrained) + f"/{ds}_{name}.pth"
-        print(f"Loading: {fpath_model_pretrained}")
-        pre_dict = torch.load(fpath_model_pretrained)
+        pretrained_id = f"segmentation/{ds}_{model_name.upper()}"
+
+    if pretrained_id is not None:
+        print(f"Load pretrained model '{pretrained_id}'")
+        fpath_model_pretrained = import_model(
+            pretrained_id,
+            cfg,
+            pretrained=True,
+        )
+        pre_dict, _, _ = load_model(fpath_model_pretrained)
+
         model_dict = model.state_dict()
-        pre_dict = {k:v for k,v in pre_dict.items() if v.size() == model_dict[k].size() }
+        pre_dict = {
+            k: v for k, v in pre_dict.items()
+            if v.size() == model_dict[k].size()
+        }
         model_dict.update(pre_dict)
         model.load_state_dict(model_dict)
 
