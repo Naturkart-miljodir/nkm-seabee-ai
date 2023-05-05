@@ -64,6 +64,9 @@ COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
 COPY --from=builder /opt/minio /opt/minio
 COPY --from=builder /opt/yq /opt/yq
 
+RUN mkdir -p /data && \
+    chown seabee:seabee /data
+
 USER seabee:seabee
 WORKDIR /home/seabee
 

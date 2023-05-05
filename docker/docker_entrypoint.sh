@@ -106,7 +106,11 @@ oconfig=$1
 iconfig=$2
 
 
-mkdir /data/work/output
+mkdir -p /data/work
+mkdir -p /data/models
+mkdir -p /data/pretrained
+mkdir -p /data/results
+
 
 cat ${iconfig}
 task=$(yq .task ${iconfig})
