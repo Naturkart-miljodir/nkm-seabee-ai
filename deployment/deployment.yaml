@@ -3,8 +3,11 @@ kind: Job
 metadata:
   name: nrseabee
 spec:
+  backoffLimit: 0
   template:
     spec:
+      securityContext:
+        fsGroup: 219879
       containers:
       - name: nrseabee
         image: jarlehr/nrseabee:latest
@@ -29,7 +32,6 @@ spec:
             nvidia.com/gpu: "1"
         securityContext:
             runAsGroup: 219879
-            fsGroup: 219879
             runAsUser: 1001
         volumeMounts:
         - name: persistence
