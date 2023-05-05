@@ -317,5 +317,7 @@ def model_exists(model_id: str, cfg: CN) -> bool:
     try:
         import_model(model_id, cfg)
     except ModelNotFoundError:
+        print(f"Model {model_id} does not exists")
         return False
+    print(f"Model {model_id} exists")
     return True
