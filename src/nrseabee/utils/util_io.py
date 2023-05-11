@@ -8,7 +8,6 @@ import shutil
 from typing import Union
 from urllib.parse import urlparse
 import zipfile
-import csv
 
 import numpy as np
 import rasterio
@@ -18,6 +17,7 @@ from yacs.config import CfgNode as CN
 
 class ModelNotFoundError(FileNotFoundError):
     pass
+
 
 def read_tiff(
     fpath: Union[str, Path],
@@ -37,9 +37,10 @@ def read_fpath_txt(fpath_txt):
         flist_img = [line.rstrip() for line in f]
     return flist_img
 
+
 def save_to_csv(dict_score, fpath, precision=2):
     with open(fpath, 'w') as f:
-        w = csv.writer(f)# w = csv.writer(sys.stderr)
+        w = csv.writer(f)  # w = csv.writer(sys.stderr)
         w.writerow(dict_score.keys())
         w.writerow(map(lambda x: (round(x, precision)), dict_score.values()))
         print(f"saved: {fpath}")
@@ -134,7 +135,7 @@ def export_model(
 
     if cfg.MINIO.USE:
         try:
-            export_to_minio(dpath_export, cfg)
+            export_to_minio(dpath_export, model_id, cfg)
         except Exception as e:
             print(e)
             print("ERROR: Failed to export model")
@@ -169,9 +170,10 @@ def import_model(
             fpath = import_from_minio(model_id, cfg, pretrained)
         except Exception as e:
             print(e)
-            print("ERROR: Failed to import model from minio")
+            print(f"WARNING: Failed to import model '{model_id}' from minio")
         else:
-            fpath_model = fpath if fpath.exists() else fpath_model
+            if fpath is not None and fpath.exists():
+                fpath_model = fpath
     if not fpath_model.exists():
         raise ModelNotFoundError(model_id)
     return fpath_model
@@ -214,7 +216,7 @@ def get_minio_client(cfg: CN):
     )
 
 
-def export_to_minio(model_path: Union[Path, str], cfg: CN):
+def export_to_minio(model_path: Union[Path, str], model_id: str, cfg: CN):
     """Export model to Minio bucket
 
     Parameters
@@ -237,7 +239,7 @@ def export_to_minio(model_path: Union[Path, str], cfg: CN):
 
     minio_client.fput_object(
         bucket,
-        model_path.name,
+        f"{model_id}.zip",
         str(model_path)
     )
 
@@ -268,20 +270,24 @@ def import_from_minio(
 
     from minio import S3Error
 
+    fname_model = f"{model_id}.zip"
+
     if pretrained:
         bucket = os.environ.get(
             "MINIO_BUCKET_PRETRAINED", cfg.MINIO.BUCKET_PRETRAINED
         )
-        fpath_model = Path(cfg.DPATH_PRETRAINED) / f"{model_id}.zip"
+        fpath_model = Path(cfg.DPATH_PRETRAINED) / fname_model
     else:
         bucket = os.environ.get(
             "MINIO_BUCKET_MODELS", cfg.MINIO.BUCKET_MODELS
         )
-        fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+        fpath_model = Path(cfg.DPATH_MODELS) / fname_model
+
+    fpath_model.parent.mkdir(parents=True, exist_ok=True)
     try:
         minio_client.fget_object(
             bucket,
-            fpath_model.name,
+            fname_model,
             str(fpath_model)
         )
     except S3Error as s3e:
@@ -311,5 +317,7 @@ def model_exists(model_id: str, cfg: CN) -> bool:
     try:
         import_model(model_id, cfg)
     except ModelNotFoundError:
+        print(f"Model {model_id} does not exists")
         return False
+    print(f"Model {model_id} exists")
     return True
