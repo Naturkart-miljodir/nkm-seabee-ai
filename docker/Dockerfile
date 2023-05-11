@@ -1,7 +1,7 @@
 FROM nvidia/cuda:11.4.3-base-ubuntu20.04 AS pycuda
 ARG PYTHONVERSION=3.8.12
-ARG uid=1018
-ARG gid=202030
+ARG uid=1001
+ARG gid=219879
 ARG yq_url=https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64.tar.gz
 
 RUN groupadd -r -g ${gid} seabee && useradd -m --no-log-init -r -u ${uid} -g seabee seabee
@@ -63,6 +63,9 @@ FROM pycuda AS seabee-detection
 COPY --from=builder $VIRTUAL_ENV $VIRTUAL_ENV
 COPY --from=builder /opt/minio /opt/minio
 COPY --from=builder /opt/yq /opt/yq
+
+RUN mkdir -p /data && \
+    chown seabee:seabee /data
 
 USER seabee:seabee
 WORKDIR /home/seabee

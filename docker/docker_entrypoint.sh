@@ -50,7 +50,7 @@ segmentation_train() {
         nrseabee_seg_preproc \
         nrseabee_seg_EDA \
         nrseabee_seg_train \
-        nrseabee_seg_test
+        nrseabee_seg_test \
         nrseabee_seg_postproc
 }
 
@@ -59,7 +59,7 @@ segmentation_production() {
     echo "segmentation production"
     run_pl $1 $2 \
         nrseabee_seg_preproc \
-        nrseabee_seg_test \
+        nrseabee_seg_production \
         nrseabee_seg_postproc
 }
 
@@ -76,6 +76,7 @@ while :; do
             exit
             ;;
         --bash)
+            shift
             bash "$@"
             exit
             ;;
@@ -105,7 +106,11 @@ oconfig=$1
 iconfig=$2
 
 
-mkdir /data/work/output
+mkdir -p /data/work
+mkdir -p /data/models
+mkdir -p /data/pretrained
+mkdir -p /data/results
+
 
 cat ${iconfig}
 task=$(yq .task ${iconfig})

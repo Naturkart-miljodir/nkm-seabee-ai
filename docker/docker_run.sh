@@ -10,7 +10,7 @@ run_cmd() {
         -v $DATADIR:/data/input \
         -v $WORKDIR:/data/work \
         --gpus all --ipc host \
-        nr-seabee:latest \
+        nrseabee:latest \
 		"$@"
 }
 

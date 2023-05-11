@@ -1,0 +1,19 @@
+mode: train
+task: segmentation
+model:
+    id: segmentation/buzzing_packer
+    network: unet
+dataset:
+    name: 2022_niva_runde_msi
+    root: /data/input/nrdata/2022_niva_runde
+    nodata: 0
+    images:
+        # bands: [0,1,2] #not supported yet
+        image_1:
+            image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_NIRRERGB.tif
+    annotations: 2022-08-31_Remoy_Annotation.gpkg
+    test_areas: [4]
+    val_areas: [5]
+    class_attr: lev2_name
+    code_attr: lev2_code
+    area_attr: subareas

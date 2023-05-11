@@ -3,8 +3,11 @@ kind: Job
 metadata:
   name: nrseabee
 spec:
+  backoffLimit: 0
   template:
     spec:
+      securityContext:
+        fsGroup: 219879
       containers:
       - name: nrseabee
         image: jarlehr/nrseabee:latest
@@ -14,10 +17,20 @@ spec:
           - name: MINIO_BUCKET_MODELS
             value: "models"
           - name: MINIO_BUCKET_PRETRAINED
-            value: "pretrained"
+            value: "models-pretrained"
+          - name: MINIO_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: nrminio-cred
+                key: accessKey
+          - name: MINIO_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: nrminio-cred
+                key: secretKey
         args:
             - /data/work/output.yml
-            - /home/seabee/config/input_oslofjord_kube.yml
+            - /home/seabee/config/train_runde_2022_msi_niva_kube.yaml
         resources:
           requests:
             memory: "24G"
@@ -29,7 +42,6 @@ spec:
             nvidia.com/gpu: "1"
         securityContext:
             runAsGroup: 219879
-            fsGroup: 219879
             runAsUser: 1001
         volumeMounts:
         - name: persistence

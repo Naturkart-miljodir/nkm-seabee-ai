@@ -17,4 +17,4 @@ echo $PYTHONVERSION
 docker build  -f ${dockerfile} \
        --build-arg CUDAVERSION=${CUDAVERSION} \
        --build-arg PYTHONVERSION=${PYTHONVERSION} \
-       -t nr-seabee $(dirname $0)/..
+       -t jarlehr/nrseabee $(dirname $0)/..
