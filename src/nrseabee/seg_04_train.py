@@ -137,13 +137,26 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
     avg_acc = AverageMeter("Acc", ":6.4f")
     avg_iou = AverageMeter("IOU", ":6.4f")
     progress = ProgressMeter(len(val_loader), [avg_val_loss, avg_acc, avg_iou], prefix="Val_epoch: [{}]".format(epoch))
-
+    n_classes = bins_hist.shape[0] - 1
+    avg_score_values = [AverageMeter("class_" + str(i) + "_score", ":6.4f") 
+                        for i in range(0, n_classes)]
+    avg_score_values_sq = [AverageMeter("class_" + str(i) + "_score_sq", ":6.4f") 
+                           for i in range(0, n_classes)]
     model.eval()
 
     with torch.no_grad():
         for i, (inputs, targets) in enumerate(val_loader):
             inputs, targets = inputs.to(device), targets.to(device)
             outputs = model(inputs)
+
+            for i in range(0, n_classes):
+                ind_i = torch.where(targets == i)
+                if len(ind_i[0]) > 0:
+                    scores_i = outputs[:, i, :, :]
+                    score_i = scores_i[ind_i].mean()
+                    avg_score_values[i].update(score_i)
+                    scr_sq_i = (scores_i[ind_i] ** 2).mean()
+                    avg_score_values_sq[i].update(scr_sq_i)
 
             # compute & record loss
             loss = criterion(outputs, targets)
@@ -162,7 +175,8 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
                 progress.display(i)
 
     print(f"* Acc: {avg_acc.val:.3f}, IOU: {avg_iou.val:.3f}")
-    return (avg_val_loss.val, avg_acc.val, avg_iou.val)
+    return (avg_val_loss.val, avg_acc.val, avg_iou.val,
+            avg_score_values, avg_score_values_sq)
 
 def load_model_train(idict, cfg):
     model_name = idict.model.network
@@ -244,7 +258,7 @@ def train_model(dpath_output, idict, cfg):
     test_img_areas = set(datasetinfo.test_areas)
     val_img_areas = set(datasetinfo.val_areas)
     train_img_areas = all_img_areas - test_img_areas - val_img_areas
-
+    
     train_set = TrainSegmDataset(
         datasetinfo,
         train_img_areas,
@@ -315,7 +329,7 @@ def train_model(dpath_output, idict, cfg):
             ignore_index
         )
 
-        mloss, macc, miou = validate_one_epoch(
+        mloss, macc, miou, avg_scr, avg_scr_sq = validate_one_epoch(
             val_loader,
             model,
             criterion,
@@ -329,13 +343,26 @@ def train_model(dpath_output, idict, cfg):
         # update lr
         lr_scheduler.step()
 
+        # update average score values
+        mean_scr, std_scr = [], []
+        for i in range(0, len(datasetinfo["classes"])):
+            if avg_scr[i].val == 0:
+                mean_scr.append(0)
+                std_scr.append(0)
+            else:
+                mean_scr.append(float(avg_scr[i].val.cpu().numpy()))
+                std_scr.append(np.sqrt(float(avg_scr_sq[i].val.cpu().numpy()) - 
+                                             float(avg_scr[i].val.cpu().numpy()) ** 2))
+
         output_meta = dict(
             epoch=epoch,
             loss=f"{mloss:.6f}",
             acc=f"{macc:.6f}",
             iou=f"{miou:.6f}",
             codes=datasetinfo["codes"],
-            classes=datasetinfo["classes"]
+            classes=datasetinfo["classes"],
+            mean_scr = [f"{val:.6f}" for val in mean_scr],
+            std_scr = [f"{val:.6f}" for val in std_scr]
         )
         dpath_epoch = dpath_output / f'model_{epoch}.zip'
 
@@ -355,7 +382,9 @@ def train_model(dpath_output, idict, cfg):
                 epoch=epoch,
                 loss=mloss,
                 acc=macc,
-                iou=miou
+                iou=miou,
+                mean_scr = [f"{val:.6f}" for val in mean_scr],
+                std_scr = [f"{val:.6f}" for val in std_scr]
             )
 
             with open(fpath_record, 'a') as f:

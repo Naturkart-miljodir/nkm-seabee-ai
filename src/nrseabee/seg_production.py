@@ -96,6 +96,7 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
         print(f"working on: {fpath_img.name} --> {len(hws_all)} tiles")
 
         pred_final = np.zeros((raster_h, raster_w))
+        p_value_final = np.zeros((raster_h, raster_w))
         for i, hw in enumerate(hws_all):
             for img, mask in iter_get_tiled_img(fpath_img, bands, window=(hw[1], hw[0], win_size[1], win_size[0])):
                 if mask.any():
@@ -103,17 +104,35 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
                     if cfg.TRAIN.PRE_NORM:
                         img = (img - mean) / std
 
-                    pred = predict_one_img_merge_mode(model, img, cfg.TEST, len(meta["classes"]), device)
-                    pred_final[hw[0]:hw[0]+win_size[0], hw[1]:hw[1]+win_size[1]] = pred.copy()
+                    pred, p_value, norm_entropy = predict_one_img_merge_mode(
+                        model, img, cfg.TEST, meta, device)
+                    pred_final[hw[0]:hw[0]+win_size[0], 
+                               hw[1]:hw[1]+win_size[1]] = pred.copy()
+                    p_value_final[hw[0]:hw[0]+win_size[0], 
+                                  hw[1]:hw[1]+win_size[1]] = p_value.copy()
             if i % 10 == 0:
                 print(f"{i}/{len(hws_all)}")
 
-        fpath_save_pred = dpath_result / (fpath_img.stem +".png")
+        fpath_save_pred = dpath_result / (fpath_img.stem + ".png")
         Image.fromarray(pred_final.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
+        fpath_save_certainty = dpath_result / (fpath_img.stem + "_pvalue.tif")
+        profile = {
+            'driver': 'GTiff',
+            'dtype': rasterio.float32,
+            'count': 1,
+            'height': p_value_final.shape[0],
+            'width': p_value_final.shape[1],
+            'compress': 'lzw',
+            'nodata': 255,
+            }
+        with rasterio.open(fpath_save_certainty, "w", **profile) as dst:
+            dst.write(np.expand_dims(p_value_final.astype(np.float32),0))
+        print(f"saved: {fpath_save_certainty}")
 
         odict.images[img_id] = datasetinfo.images[img_id]
         odict.images[img_id].prediction_path = str(fpath_save_pred)
+        odict.images[img_id].certainty_path = str(fpath_save_certainty)
 
     return odict
 
