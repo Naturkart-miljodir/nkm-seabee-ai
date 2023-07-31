@@ -11,7 +11,7 @@ import torch
 from torch.utils.data import Dataset
 import torchvision.transforms as T
 
-from nrseabee.utils.util_io import read_tiff
+from nrseabee.utils.util_io import read_tiff, read_memmap
 
 
 # %% BASE DATASET
@@ -103,6 +103,8 @@ class TrainSegmDataset(BaseSegmDataset):
         imginfo = self.datasetinfo.images[imid]
         fpath_img = imginfo.image_path
         fpath_gt = imginfo.annotation_path
+        fpath_mmap = imginfo.mmap_path
+        fpath_mmap_gt = imginfo.mmap_annotation_path
         root = self.datasetinfo.get("root")
         if self.datasetinfo.get("root") is not None:
             fpath_img = Path(root) / fpath_img
@@ -111,13 +113,15 @@ class TrainSegmDataset(BaseSegmDataset):
         if imid in self.img_cache:
             img = self.img_cache[imid]
         else:
-            img = read_tiff(fpath_img, self.bands)
+            # img = read_tiff(fpath_img, self.bands)
+            img = read_memmap(fpath_mmap, fpath_img, self.bands)
             if self.cache:
                 self.img_cache[imid] = img
         if imid in self.gt_cache:
             gt = self.gt_cache[imid]
         else:
-            gt = read_tiff(fpath_gt)
+            # gt = read_tiff(fpath_gt)
+            gt = read_memmap(fpath_mmap_gt, fpath_gt)
             gt = gt.astype(int)
             if self.cache:
                 self.gt_cache[imid] = gt
@@ -133,6 +137,10 @@ class TrainSegmDataset(BaseSegmDataset):
             )
         else:
             img, gt = self.tensorize_img_gt(img, gt)
+        
+        bands_np = np.array(self.bands) - 1
+        img = img[bands_np, :, :]
+
         return img, gt
 
 
