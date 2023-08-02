@@ -18,7 +18,7 @@ from yacs.config import CfgNode as CN
 class ModelNotFoundError(FileNotFoundError):
     pass
 
-def read_memmap(mmap_path, img_path, bands=None):
+def read_memmap(mmap_path, img_path):
     with rasterio.open(img_path) as f:
         shape = f.shape
         dtype = f.dtypes[0]
@@ -27,14 +27,6 @@ def read_memmap(mmap_path, img_path, bands=None):
     img = np.memmap(mmap_path, dtype=dtype, mode='r', shape=tuple(shape))
     img = np.squeeze((np.moveaxis(img, 0, -1)))
     return img
-
-    # if bands is None:
-    #     img = np.squeeze((np.moveaxis(img, 0, -1)))
-    # else:
-    #     img = img.transpose((1, 2, 0))
-    #     bands_np = np.array(bands) - 1
-    #     img = img[:, :, bands_np]
-    # return img
 
 
 def read_tiff(

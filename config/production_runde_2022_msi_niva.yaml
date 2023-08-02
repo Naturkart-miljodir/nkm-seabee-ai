@@ -1,9 +1,9 @@
 mode: production
 task: segmentation
 model:
-    id: big_buffalo
-    network: ddcm
-    pretrained: my_pretrain_id
+    id: tiny_elephant
+    network: unet
+    # pretrained: my_pretrain_id
 dataset:
     name: 2022_niva_runde_msi
     root: /nr/samba/jodata9/pro/seabee/data/2022_niva_runde/
@@ -11,7 +11,7 @@ dataset:
     # bands: [0,1,2] #not supported yet
     images:
         image_1:
-            image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_5bands.tif
+            image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_NIRRERGB.tif
     # annotations: 2022-08-31_Remoy_Annotation.gpkg
     # test_ids: [4]
     # val_ids: [5]
