@@ -89,15 +89,29 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         img = (np.float32(img) / 255.)
         if cfg.TRAIN.PRE_NORM:
             img = (img - mean) / std
-
-        pred = predict_one_img_merge_mode(
-            model, img, cfg.TEST, len(meta["classes"]), device)
+        pred, p_value, norm_entropy = predict_one_img_merge_mode(
+            model, img, cfg.TEST, meta, device)
 
         fpath_save_pred = dpath_result / f"pred_{imid}.png"
         Image.fromarray(pred.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
         odataset.images[imid] = datasetinfo.images[imid]
         odataset.images[imid].prediction_path = str(fpath_save_pred)
+
+        fpath_save_certainty = dpath_result / f"pred_{imid}_pvalue.tif"
+        profile = {
+            'driver': 'GTiff',
+            'dtype': rasterio.float32,
+            'count': 1,
+            'height': p_value.shape[0],
+            'width': p_value.shape[1],
+            'compress': 'lzw',
+            'nodata': 255,
+            }
+        with rasterio.open(fpath_save_certainty, "w", **profile) as dst:
+            dst.write(np.expand_dims(p_value.astype(np.float32),0))
+        print(f"saved: {fpath_save_certainty}")
+        odataset.images[imid].certainty_path = str(fpath_save_certainty)
 
     # %% SCORES
         assert gt is not None, (

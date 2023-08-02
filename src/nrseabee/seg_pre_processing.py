@@ -6,8 +6,14 @@ from pathlib import Path
 import numpy as np
 import geopandas as gpd
 from yacs.config import CfgNode as CN
+import shutil
 
 from nrseabee.seg_defaults import get_cfg_defaults
+
+def save_memmap(data, file_path, dtype):
+    f = np.memmap(file_path, dtype=dtype, mode='w+', shape=data.shape)
+    f[:] = data
+    del f
 
 
 def initalize_odict(idict, output_dataset):
@@ -76,18 +82,28 @@ def create_annotation_mask(annotations, dataset, ignore_index, area_meta):
 
 def get_image_meta(dataset):
     images = dataset.images
-    img_0 = [i for i in images.keys()][0]
-    img_path = Path(dataset.root) / images[img_0].image_path
-    with rasterio.open(img_path, "r") as src:
-        profile = src.profile
-        n_bands = src.count
-        crs = src.crs
-        transform = src.transform
-        nodata = src.nodata
+    resolutions = []
+    for img_i in images.keys():
+        # img_0 = [i for i in images.keys()][0]
+        img_path = Path(dataset.root) / images[img_i].image_path
+        with rasterio.open(img_path, "r") as src:
+            profile = src.profile
+            n_bands = src.count
+            crs = src.crs
+            transform = src.transform
+            nodata = src.nodata
 
-    image_meta = {"profile": profile, "crs": crs, 
-                  "transform": transform, "n_bands": n_bands,
-                  "nodata": nodata}
+        assert nodata != None, f"Image {img_i} does not have a nodata value"
+
+        image_meta = {"profile": profile, "crs": crs, 
+                    "transform": transform, "n_bands": n_bands,
+                    "nodata": nodata}
+        resolutions.append(image_meta["profile"]["transform"][0])
+    resolutions = np.array(resolutions)
+   
+    assert (resolutions.max() - resolutions.min() < 1e-5), \
+           f"Resolutions of images in dataset are {resolutions}, and not equal"
+ 
     return image_meta
 
 
@@ -200,9 +216,12 @@ def pre_process_annotation(idict, cfg):
 
         output_img_name = Path.joinpath(output_image_path, "subarea_" +
                                         str(id_subarea) + ".tif")
-
         with rasterio.open(output_img_name, 'w', **profile) as dst:
             dst.write(img_subarea)
+
+        output_mmap_name = Path.joinpath(output_image_path, "subarea_" +
+                                        str(id_subarea) + ".dat")
+        save_memmap(img_subarea, output_mmap_name, img_subarea.dtype)
 
         profile.update(count=1, 
                        nodata=cfg.DATASET.IGNORE_INDEX, 
@@ -212,6 +231,10 @@ def pre_process_annotation(idict, cfg):
                                          str(id_subarea) + ".tif")
         with rasterio.open(output_anno_name, "w", **profile) as dst:
             dst.write(np.expand_dims(anno_mask, 0))
+
+        output_anno_mmap_name = Path.joinpath(output_anno_path, "subarea_" +
+                                         str(id_subarea) + ".dat")
+        save_memmap(anno_mask, output_anno_mmap_name, anno_mask.dtype)
 
     test_areas_str = ["area_" + str(id) for id in dataset.test_areas]
     val_areas_str = ["area_" + str(id) for id in dataset.val_areas]
@@ -228,8 +251,15 @@ def pre_process_annotation(idict, cfg):
                        str(id_subarea) + ".tif"))
         anno_path = str(Path.joinpath(output_anno_path, "subarea_" +
                         str(id_subarea) + ".tif"))
+        mmap_path = str(Path.joinpath(output_image_path, "subarea_" +
+                                      str(id_subarea) + ".dat"))
+        mmap_anno_path = str(Path.joinpath(output_anno_path, "subarea_" +
+                                           str(id_subarea) + ".dat"))
         images[subarea] = {"image_path": img_path,
-                           "annotation_path": anno_path}
+                           "annotation_path": anno_path,
+                           "mmap_path": mmap_path,
+                           "mmap_annotation_path": mmap_anno_path,
+                           }
 
     odict["dataset"]["images"] = CN(init_dict=images)
     odict["dataset"]["n_bands"] = image_meta["n_bands"]
@@ -251,20 +281,23 @@ def pre_process_no_annotation(idict, cfg):
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
             n_bands = src.count
-            img = src.read()
+        #     img = src.read()
+        assert profile["nodata"] != None, f"Image {img_i} does not have a nodata value"
 
         img_fn = img_i + ".tif"
         out_img_fn = output_dataset / "images" / img_fn
-        nodata = idict["dataset"].get("nodata", profile["nodata"])
-        profile.update({'nodata': nodata})
-        with rasterio.open(out_img_fn, "w", **profile) as dst:
-            dst.write(img)
+        # nodata = idict["dataset"].get("nodata", profile["nodata"])
+        # profile.update({'nodata': nodata})
+        # with rasterio.open(out_img_fn, "w", **profile) as dst:
+        #     dst.write(img)
+        
+        shutil.copy(img_path, out_img_fn)
         out_images[img_i] = {"image_path": str(out_img_fn)}
 
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
     odict["dataset"]["n_bands"] = n_bands
-    odict["dataset"]["nodata"] = nodata
+    odict["dataset"]["nodata"] = profile["nodata"]
 
     return odict
 

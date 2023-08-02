@@ -42,6 +42,17 @@ def perform_and_save_EDA(
     dictIm = {}
 
     hists = []
+
+    img_class_values = {}
+    for b in range(1, dataset["n_bands"] +1 ):
+        cl_dict = {}
+        for cl in classes:
+            area_dict ={}
+            for img_id, img_info in dataset.images.items():
+                area_dict[img_id] = 0
+            cl_dict[cl] = area_dict 
+        img_class_values[b] = cl_dict
+
     for img_id, img_info in dataset.images.items():
         fpath_img = img_info.image_path
         fpath_gt = img_info.annotation_path
@@ -55,6 +66,15 @@ def perform_and_save_EDA(
         img = read_tiff_with_rasterio(fpath_img, bands=None)
 
         gt = read_pngGT_as_uint(fpath_gt)
+
+        for cl in np.unique(gt):
+            if cl != ignore_index:
+                ind = np.where(gt == cl)
+                for b in range(0, dataset["n_bands"]):
+                    img_b = img[:, :, b]
+                    mean_b = img_b[ind].mean()
+                    img_class_values[b+1][classes[cl]][img_id] = mean_b
+        
         assert (gt != ignore_index).any(), str(bnameIm) + " has only ignore_values! ABORT! Remove bad subarea!"
         hist = np.histogram(gt.ravel(), bins=bins, density=False)[0]
         hist_perc = np.round(hist / hist.sum() * 100, 2)

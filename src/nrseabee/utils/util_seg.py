@@ -5,6 +5,7 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
+import scipy.stats
 
 # %% METER
 class Meter(object):
@@ -156,15 +157,29 @@ def compute_sliding_windows(img_shape, stride, wsize):
     ws = np.append(ws, img_shape[1]-wsize[1])
     return [(h, w) for h in hs for w in ws]
 
-def predict_one_img_merge_mode(model, img, opt, n_classes, device):
+def softmax(z):
+    max_z = np.max(z, axis=2)
+    max_z = max_z[:, :, np.newaxis] # necessary step to do broadcasting
+    e_x = np.exp(z - max_z)
+    div = np.sum(e_x, axis=2)
+    div = div[:, :, np.newaxis] # dito
+    return e_x / div
+
+def predict_one_img_merge_mode(model, img, opt, meta, device):
     '''
     img: original large image, predict on smaller tiles and merge
     no scale version, to use scale: check older version
     opt: cfg.TEST
     '''
+    n_classes = len(meta["classes"])
+    mean_scr = [float(val) for val in meta["mean_scr"]]
+    std_scr = [float(val) for val in meta["std_scr"]]
     pred_class = np.zeros(img.shape[:2] + (n_classes, ))
+    norm_pred = np.zeros(img.shape[:2])
     h, w = opt.SIZE
     xys_all = compute_sliding_windows(img.shape[:2], stride=opt.STRIDE, wsize=(h, w))
+    entropy = np.zeros((img.shape[:2]))
+    nof_predictions = np.zeros((img.shape[:2]))
 
     with torch.no_grad():
         for xys in grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
@@ -185,20 +200,45 @@ def predict_one_img_merge_mode(model, img, opt, n_classes, device):
             for out, (x, y) in zip(outs[:b // 3, :, :, :], xys):
                 out = out.transpose((1, 2, 0))
                 pred_class[x:x + w, y:y + h, :] += out
+                nof_predictions[x:x + w, y:y + h] += 1.0
             # v-flip
             for out, (x, y) in zip(outs[b // 3:2 * b // 3, :, :, :], xys):
                 out = out[:, ::-1, :]
                 out = out.transpose((1, 2, 0))
                 pred_class[x:x + w, y:y + h, :] += out
+                nof_predictions[x:x + w, y:y + h] += 1.0
             # h-flip
             for out, (x, y) in zip(outs[2 * b // 3: b, :, :, :], xys):
                 out = out[:, :, ::-1]
                 out = out.transpose((1, 2, 0))
                 pred_class[x:x + w, y:y + h, :] += out
+                nof_predictions[x:x + w, y:y + h] += 1.0
             del (outs)
 
         pred = np.argmax(pred_class, axis=-1)
-    return pred
+
+        # p-value estimation
+        for b in range(0, pred_class.shape[2]):
+            pred_class[:, :, b] = pred_class[:, :, b] / nof_predictions
+
+            pred_class_b = pred_class[:, :, b]
+            ind_b = np.where(pred == b)
+            if len(ind_b) == 0:
+                continue
+            if mean_scr[b] != 0:
+                norm_pred[ind_b] = (pred_class_b[ind_b] - mean_scr[b])/std_scr[b]
+            else:
+                norm_pred[ind_b] = 4
+            norm_pred = np.abs(norm_pred)
+            p_value = scipy.stats.norm.sf(abs(norm_pred))*2
+
+        # entropy estimation
+        temperature = 5.0  # tbd
+        prob_crop = softmax(pred_class/temperature)
+        norm_entropy = 1 + (prob_crop * np.log2(prob_crop)).sum(axis=2) / \
+            np.log2(float(pred_class.shape[2]))
+
+    return pred, p_value, norm_entropy
 
 # %% PLOT
 def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):
