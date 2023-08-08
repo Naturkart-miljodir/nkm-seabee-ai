@@ -98,7 +98,6 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         odataset.images[imid] = datasetinfo.images[imid]
         odataset.images[imid].prediction_path = str(fpath_save_pred)
 
-        fpath_save_certainty = dpath_result / f"pred_{imid}_pvalue.tif"
         profile = {
             'driver': 'GTiff',
             'dtype': rasterio.float32,
@@ -108,10 +107,17 @@ def test_model(dpath_model, dpath_result, idict, cfg):
             'compress': 'lzw',
             'nodata': 255,
             }
+        fpath_save_certainty = dpath_result / f"pred_{imid}_pvalue.tif"
         with rasterio.open(fpath_save_certainty, "w", **profile) as dst:
-            dst.write(np.expand_dims(p_value.astype(np.float32),0))
+            dst.write(np.expand_dims(p_value.astype(np.float32), 0))
         print(f"saved: {fpath_save_certainty}")
         odataset.images[imid].certainty_path = str(fpath_save_certainty)
+
+        fpath_save_entropy = dpath_result / f"pred_{imid}_entropy.tif"
+        with rasterio.open(fpath_save_entropy, "w", **profile) as dst:
+            dst.write(np.expand_dims(norm_entropy.astype(np.float32), 0))
+        print(f"saved: {fpath_save_entropy}")
+        odataset.images[imid].entropy_path = str(fpath_save_entropy)
 
     # %% SCORES
         assert gt is not None, (
@@ -119,8 +125,10 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         )
         gt = gt.astype(np.uint8)
 
-        gt_show = np.where(gt!=cfg.DATASET.IGNORE_INDEX, gt, cfg.DATASET.IGNORE_INDEX)
-        pred_show = np.where(gt!=cfg.DATASET.IGNORE_INDEX, pred, cfg.DATASET.IGNORE_INDEX)
+        gt_show = np.where(gt != cfg.DATASET.IGNORE_INDEX, 
+                           gt, cfg.DATASET.IGNORE_INDEX)
+        pred_show = np.where(gt != cfg.DATASET.IGNORE_INDEX, 
+                             pred, cfg.DATASET.IGNORE_INDEX)
 
         n_t_i, n_tp_i, n_union_i = compute_counts(
             gt_show, pred_show, bins_class
