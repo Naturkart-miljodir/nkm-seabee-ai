@@ -14,6 +14,11 @@ from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, predict_one_img_merge_mode
 from nrseabee.utils.util_io import read_tiff, save_to_csv
 from nrseabee.utils import util_io
+from sklearn.metrics import confusion_matrix, classification_report, \
+    ConfusionMatrixDisplay
+import matplotlib.pyplot as plt
+
+
 
 
 # %% FUNC
@@ -31,7 +36,6 @@ def iter_dataset(datasetinfo: CN):
         img = read_tiff(fpath_img, datasetinfo.bands)
         gt = None if fpath_gt is None else read_tiff(fpath_gt)
         yield imid, img, gt
-
 
 
 def load_model(in_channels, n_classes, model_name, backbone="resnet50", pretrained_local=True):
@@ -84,6 +88,8 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     n_t_i_accum = np.zeros((len(meta["classes"])))
     n_tp_i_accum = np.zeros((len(meta["classes"])))
     n_union_i_accum = np.zeros((len(meta["classes"])))
+    gt_list, pred_list = [], []
+
     # %% SAVE PRED
     for imid, img, gt in iter_dataset(datasetinfo):
         img = (np.float32(img) / 255.)
@@ -138,6 +144,15 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         n_tp_i_accum += n_tp_i
         n_union_i_accum += n_union_i
 
+        gt_list += [meta["classes"][cl] for cl in gt[gt != 255]]
+        pred_list += [meta["classes"][cl] for cl in pred[gt != 255]]
+
+    cm = confusion_matrix(gt_list, pred_list, labels=meta["classes"])
+    cl_report = classification_report(gt_list, pred_list, 
+                                      labels=meta["classes"])
+    # cm_disp = ConfusionMatrixDisplay(confusion_matrix=cm,
+    #                                  display_labels=meta["classes"]).plot()
+
     accs, ious, pA, mA, mIU, fIU = compute_seg_scores(
         n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
@@ -163,6 +178,12 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_IUs.items()))
     print("Class-ACC:")
     print(", ".join(('{}: {:6.2f}').format(k, v) for k, v in dict_ACCs.items()))
+    print("Confusion matrix:")
+    print(cm)
+    print("Classification report:")
+    print(cl_report)
+    print("***************")
+
     # save csv
     save_to_csv(dict_ACC_IU, dpath_result / "score_main.csv", precision=2)
     save_to_csv(dict_ACCs, dpath_result / "score_classAcc.csv", precision=2)
