@@ -114,7 +114,7 @@ class TrainSegmDataset(BaseSegmDataset):
             img = self.img_cache[imid]
         else:
             # img = read_tiff(fpath_img, self.bands)
-            img = read_memmap(fpath_mmap, fpath_img, self.bands)
+            img = read_memmap(fpath_mmap, fpath_img)
             if self.cache:
                 self.img_cache[imid] = img
         if imid in self.gt_cache:

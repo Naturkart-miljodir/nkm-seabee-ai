@@ -18,6 +18,7 @@ from yacs.config import CfgNode as CN
 class ModelNotFoundError(FileNotFoundError):
     pass
 
+
 def read_memmap(mmap_path, img_path):
     with rasterio.open(img_path) as f:
         shape = f.shape
