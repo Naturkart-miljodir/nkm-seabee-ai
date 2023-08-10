@@ -14,6 +14,7 @@ from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.utils.util_seg import compute_sliding_windows, predict_one_img_merge_mode
 from nrseabee.utils import util_io
 
+
 # %% FUNC
 def iter_get_tiled_img(fpath_img, bands, window):
     '''
@@ -58,9 +59,9 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
         cfg.TRAIN.PRE_NORM = False
 
     if n_bands == 5:
-        bands = [3,4,5,2,1]
+        bands = [3, 4, 5, 2, 1]
     else:
-        bands= [i for i in range(1,n_bands+1)]
+        bands = [i for i in range(1, n_bands+1)]
 
     device = torch.device(cfg.TEST.DEVICE)
 
@@ -97,6 +98,7 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
 
         pred_final = np.zeros((raster_h, raster_w))
         p_value_final = np.zeros((raster_h, raster_w))
+        entropy_final = np.zeros((raster_h, raster_w))
         for i, hw in enumerate(hws_all):
             for img, mask in iter_get_tiled_img(fpath_img, bands, window=(hw[1], hw[0], win_size[1], win_size[0])):
                 if mask.any():
@@ -110,13 +112,15 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
                                hw[1]:hw[1]+win_size[1]] = pred.copy()
                     p_value_final[hw[0]:hw[0]+win_size[0], 
                                   hw[1]:hw[1]+win_size[1]] = p_value.copy()
+                    entropy_final[hw[0]:hw[0]+win_size[0],
+                                  hw[1]:hw[1]+win_size[1]] = norm_entropy.copy()
             if i % 10 == 0:
                 print(f"{i}/{len(hws_all)}")
 
         fpath_save_pred = dpath_result / (fpath_img.stem + ".png")
         Image.fromarray(pred_final.astype(np.uint8)).save(fpath_save_pred)
         print(f"saved: {fpath_save_pred}")
-        fpath_save_certainty = dpath_result / (fpath_img.stem + "_pvalue.tif")
+        
         profile = {
             'driver': 'GTiff',
             'dtype': rasterio.float32,
@@ -126,13 +130,20 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
             'compress': 'lzw',
             'nodata': 255,
             }
+        fpath_save_certainty = dpath_result / (fpath_img.stem + "_pvalue.tif")
         with rasterio.open(fpath_save_certainty, "w", **profile) as dst:
             dst.write(np.expand_dims(p_value_final.astype(np.float32),0))
         print(f"saved: {fpath_save_certainty}")
 
+        fpath_save_entropy = dpath_result / (fpath_img.stem + "_entropy.tif")
+        with rasterio.open(fpath_save_entropy, "w", **profile) as dst:
+            dst.write(np.expand_dims(entropy_final.astype(np.float32), 0))
+        print(f"saved: {fpath_save_entropy}")
+
         odict.images[img_id] = datasetinfo.images[img_id]
         odict.images[img_id].prediction_path = str(fpath_save_pred)
         odict.images[img_id].certainty_path = str(fpath_save_certainty)
+        odict.images[img_id].entropy_path = str(fpath_save_entropy)
 
     return odict
 
