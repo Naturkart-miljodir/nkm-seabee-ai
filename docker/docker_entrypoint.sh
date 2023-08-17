@@ -105,6 +105,11 @@ fi
 oconfig=$1
 iconfig=$2
 
+if [[ $iconfig =~ ^https?:// ]];then
+    echo "Downloading config from ${iconfig}"
+    wget -O input.yaml ${iconfig}
+    iconfig=input.yaml
+fi
 
 mkdir -p /data/work
 mkdir -p /data/models
