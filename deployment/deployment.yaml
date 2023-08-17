@@ -18,6 +18,8 @@ spec:
             value: "models"
           - name: MINIO_BUCKET_PRETRAINED
             value: "models-pretrained"
+          - name: MINIO_BUCKET_RESULTS
+            value: "nrdata/results"
           - name: MINIO_ACCESS_KEY
             valueFrom:
               secretKeyRef:
