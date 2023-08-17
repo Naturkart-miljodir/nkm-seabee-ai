@@ -138,3 +138,8 @@ elif echo "${MODES}" | grep -Fvwq "${mode}"; then
 fi
 
 ${task}_${mode} ${oconfig} ${iconfig}
+
+if [ ! -z "${MINIO_ACCESS_KEY}" -a ! -z "${MINIO_BUCKET_RESULTS}" ]; then
+    mc cp --recursive /data/results/ \
+        seabeeio/${MINIO_BUCKET_RESULTS}/
+fi
