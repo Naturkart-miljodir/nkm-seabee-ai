@@ -7,6 +7,7 @@ import json
 import pandas as pd
 import geopandas as gpd
 from shapely.geometry import box
+from datetime import datetime
 
 def georeference_output(dpath_result, idict, cfg):
 
@@ -14,7 +15,6 @@ def georeference_output(dpath_result, idict, cfg):
 
     images_pth = Path(idict.dataset.root) / "images"
 
-    crs_images = idict.dataset.images.crs  # Assumes all images share this crs
     crs_annotations = idict.dataset.annotations.crs  # The crs used in the annotations
 
     column_main_class = idict.dataset.annotations.column_main_class
@@ -22,6 +22,9 @@ def georeference_output(dpath_result, idict, cfg):
 
     # Get a mapping from the patch-filenames to the original (.tif) filenames
     fn_patch_to_org_filename = {a[0]: a[1] for a in [a.split('::::') for a in idict.dataset.fn_patch_to_org_filename]}
+
+    # Get the crs of each image
+    fn_to_crs = {a[0]: a[1] for a in [a.split('::::') for a in idict.dataset.fn_to_crs]}
 
     # Specify output filenames; for now, use fixed out.csv and out.gpkg
     fn_out_csv = dpath_result / "out.csv"
@@ -35,7 +38,8 @@ def georeference_output(dpath_result, idict, cfg):
     im_id_to_fn = {im['id']: im['file_name'] for im in data['images']}
     cat_id_to_name = {cat['id']: cat['name'] for cat in data['categories']}
     coco_ids_to_name = {}
-    for c in [subtask.split(':')[0] for subtask in idict.dataset.classes_subtasks]:
+    subtasks = [key for key in data if key.startswith("categories_")]
+    for c in subtasks:
         coco_ids_to_name[c] = {cat['id']: cat['name'] for cat in data[c]}
 
     df = None  # Will contain the combined dataframe for all the image files
@@ -63,16 +67,28 @@ def georeference_output(dpath_result, idict, cfg):
             maxx, maxy = rasterio.transform.xy(geotransform, y2, x2)
             return box(minx, miny, maxx, maxy)
 
-        df_tmp['geometry'] = df_tmp.apply(create_polygon, axis=1)
+        df_tmp['geom'] = df_tmp.apply(create_polygon, axis=1)
+
+        fn = fn_patch_to_org_filename[im['file_name']]
+        src_crs = fn_to_crs[fn]  # Get the crs of the original image
+        df_tmp['geom'] = gpd.GeoSeries(df_tmp['geom'], crs=src_crs).to_crs(crs_annotations)
+
+        # Add additional columns to the dataframe
+        df_tmp['fileid'] = -1  # NOTE: This is a TODO item; a placeholder for now
+        df_tmp['individualid'] = df_tmp['id']
+        df_tmp['datetimereg'] = str(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))  # SQL-formatted timestamp
+        df_tmp['visibleonimage'] = True
+        df_tmp['comment'] = ""
+        df_tmp['modelversion'] = 1  # NOTE: This is a TODO item; a placeholder for now
+        df_tmp['manuallyverified'] = False
 
         if df is None:
             df = df_tmp
         else:
             df = pd.concat([df, df_tmp], axis=0)
 
-    # Convert "plain" panda frame to geo-panda, and set crs
-    gdf = gpd.GeoDataFrame(df, geometry='geometry', crs=crs_images)
-    gdf = gdf.to_crs(crs_annotations)
+    # Convert "plain" panda frame to geo-panda, and set crs to that used in the annotations
+    gdf = gpd.GeoDataFrame(df, geometry='geom', crs=crs_annotations)
 
     # Store the category "name" (NINA-provided code), and remove the coco-category ids from the table
     gdf[column_main_class] = gdf['category_id'].apply(lambda x: cat_id_to_name[x])
@@ -90,15 +106,14 @@ def georeference_output(dpath_result, idict, cfg):
     gdf = gdf.rename(columns={f'score': f'score_{column_main_class}'})
 
     # Replace image_id with image_filename, and map from patch-filename to the original (.tif) filename
-    gdf['image_filename'] = gdf['image_id'].apply(lambda x: fn_patch_to_org_filename[im_id_to_fn[x]])
+    gdf['TEMP_image_filename'] = gdf['image_id'].apply(lambda x: fn_patch_to_org_filename[im_id_to_fn[x]])
     gdf = gdf.drop('image_id', axis=1)
 
-    # Drop the original (possibly resampled) bbox coordinates, as well as the id
+    # Drop the original (possibly resampled) bbox coordinates
     gdf = gdf.drop('bbox', axis=1)
-    gdf = gdf.drop('id', axis=1)
 
     # Store the data-frame in both csv and geo-package format
-    gdf.to_csv(fn_out_csv, index=True, sep=';')
+    gdf.to_csv(fn_out_csv, index=False, sep=';')
     gdf.to_file(fn_out_gpkg, driver='GPKG')
     print(f'wrote   {fn_out_csv}\n .. and {fn_out_gpkg}')
 

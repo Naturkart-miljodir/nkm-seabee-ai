@@ -37,12 +37,14 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
     output_image_path = output_dataset / "images"
     Path.mkdir(output_image_path, parents=True, exist_ok=True)
 
-    dataset_root = Path(dataset.root)
-    column_main_class = dataset.annotations.column_main_class
-    columns_subtasks = dataset.annotations.columns_subtasks
+    annotations_provided = 'csv' in dataset.annotations
 
-    crs_annotations = dataset.annotations.crs  # The crs used in the annotations
-    crs_images = dataset.images.crs  # Assumes all images share this crs
+    dataset_root = Path(dataset.root)
+    if annotations_provided:
+        column_main_class = dataset.annotations.column_main_class
+        columns_subtasks = dataset.annotations.columns_subtasks
+        crs_annotations = dataset.annotations.crs  # The crs used in the annotations
+
     pixel_size_target = cfg.DATASET.PIXEL_SIZE
 
     tile_size = 90 * 32  # [pixels] The size of the tiles before the overlap part is added
@@ -58,43 +60,53 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
 
     _logprint(f'Started: {datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}\n')
 
-    # Read and convert annotations csv to a geopandas object
-    fn_annotations = Path(dataset_root) / dataset.annotations.csv
-    gdf = geopandas.read_file(fn_annotations)
-    gdf.crs = crs_annotations
-    gdf['geometry'] = gdf['st_astext'].apply(wkt.loads)
-    gdf = gdf.to_crs(crs_images)
+    if annotations_provided:
+        # Read and convert annotations csv to a geopandas object
+        fn_annotations = Path(dataset_root) / dataset.annotations.csv
+        gdf = geopandas.read_file(fn_annotations)
+        gdf.crs = crs_annotations
+        gdf['geometry'] = gdf['st_astext'].apply(wkt.loads)  # NOTE/TODO: Likely we are using a 'geom' column instead [and perhaps use from_postgis() instead of read_file()]
 
-    # Find which main classes and sub-task classes occur in our dataset
-    all_main_class_labels = sorted(list(set(gdf[column_main_class])))
-    all_subtask_labels = {col: sorted(list(set(gdf[col]))) for col in columns_subtasks}
+        # Find which main classes and sub-task classes occur in our dataset
+        all_main_class_labels = sorted(list(set(gdf[column_main_class])))
+        all_subtask_labels = {col: sorted(list(set(gdf[col]))) for col in columns_subtasks}
 
-    # Create coco dict and populate categories and sub-task categories
-    coco = {
-        'images': [],
-        'annotations': [],
-        'categories': [
-            {"supercategory": "objekt", "id": i + 1, "name": str(all_main_class_labels[i])} for i in range(len(all_main_class_labels))],
-        "info": {"description": f"TODO", "date_created": str(datetime.datetime.now())}
-    }
-    for col in columns_subtasks:
-        vals = all_subtask_labels[col]
-        coco['categories_' + col] = [{"id": i, "name": str(vals[i])} for i in range(len(vals))]  # Note: Starting from 0
+        # Create coco dict and populate categories and sub-task categories
+        coco = {
+            'images': [],
+            'annotations': [],
+            'categories': [
+                {"supercategory": "objekt", "id": i + 1, "name": str(all_main_class_labels[i])} for i in range(len(all_main_class_labels))],
+            "info": {"description": f"TODO", "date_created": str(datetime.datetime.now())}
+        }
+        for col in columns_subtasks:
+            vals = all_subtask_labels[col]
+            coco['categories_' + col] = [{"id": i, "name": str(vals[i])} for i in range(len(vals))]  # Note: Starting from 0
 
-    # Create mappings from labels found in the columns to ids used in the coco dict
-    main_class_label_str_to_coco_id = {v: i+1 for i, v in enumerate(all_main_class_labels)}
-    sub_class_label_str_to_coco_id = {}  # Dict in dict: '<column-name>' -> dict
-    for col in columns_subtasks:
-        label_str_to_coco_id = {v: i for i, v in enumerate(all_subtask_labels[col])}
-        sub_class_label_str_to_coco_id[col] = label_str_to_coco_id
+        # Create mappings from labels found in the columns to ids used in the coco dict
+        main_class_label_str_to_coco_id = {v: i+1 for i, v in enumerate(all_main_class_labels)}
+        sub_class_label_str_to_coco_id = {}  # Dict in dict: '<column-name>' -> dict
+        for col in columns_subtasks:
+            label_str_to_coco_id = {v: i for i, v in enumerate(all_subtask_labels[col])}
+            sub_class_label_str_to_coco_id[col] = label_str_to_coco_id
+
+        image_filenames = sorted(list(set([fn for fn in gdf['filename']])))
+    else:
+        # Create coco dict WITHOUT annotations or categories, and extract filenames from test_filenames
+        coco = {
+            'images': [],
+            "info": {"description": f"TODO", "date_created": str(datetime.datetime.now())}
+        }
+        image_filenames = sorted(list(dataset.test_filenames))
 
     fn_patch_to_transform = {}  # The newly-created filenames -> geo-transform
     fn_patch_to_image_id = {}  # The newly-created filenames -> coco image_id
     fn_to_list_of_fn_patches = {}  # Original filename -> list of newly-created sub-image filenames
+    fn_to_crs = {}
 
     # Loop through each of the .tif images; re-sample and store (overlapping) patches to file in RGB jpg format
     image_id = 1
-    for fn in sorted(list(set([fn for fn in gdf['filename']]))):
+    for fn in image_filenames:
         fn_full = dataset_root / fn
 
         if image_id > 1e6:  # [For debugging purposes]
@@ -112,6 +124,8 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         with rasterio.open(fn_full) as src:
             _logprint(f' file: {fn_full}')
             _logprint(f' spatial sample rate: {src.res[0] * 1000} mm x {src.res[1] * 1000} mm')
+
+            fn_to_crs[fn] = src.crs  # Store the crs of the image
 
             # Find the scaling factor needed for the re-sampling
             scale_factor_x = src.res[0] / pixel_size_target[0]
@@ -187,39 +201,43 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     fn_patch_to_image_id[fn_patch] = image_id
                     image_id += 1
 
-    # Loop through each row (annotation/bbox), find sub-images it is visible in, and create the coco annotation elements
-    ann_id = 1
-    for d in gdf.itertuples():
-        fn = d.filename
+    if annotations_provided:
+        # Loop through each row (annotation/bbox), find sub-images it is visible in, and create the coco annotation elements
+        ann_id = 1
+        for d in gdf.itertuples():
+            fn = d.filename
 
-        if fn not in fn_to_list_of_fn_patches:
-            _logprint(f'WARNING: {fn} not in fn_to_list_of_fn_patches; likely not a file in suitable format.')
-            continue
-
-        # Loop through each of the sub-images/patches and see if the current box is in it
-        for fn_patch in fn_to_list_of_fn_patches[fn]:
-
-            # Get bbox in pixel coordinates based on the cached geo-transform extracted from the .tif file
-            pixel_coords = rasterio.transform.rowcol(fn_patch_to_transform[fn_patch], d.geometry.bounds[0::2], d.geometry.bounds[1::2])
-            r0 = np.min(pixel_coords[0])
-            r1 = np.max(pixel_coords[0])
-            c0 = np.min(pixel_coords[1])
-            c1 = np.max(pixel_coords[1])
-
-            # Skip boxes not fully inside the image patch
-            if r0 < 0 or r1 >= patch_size or c0 < 0 or c1 >= patch_size:
+            if fn not in fn_to_list_of_fn_patches:
+                _logprint(f'WARNING: {fn} not in fn_to_list_of_fn_patches; likely not a file in suitable format.')
                 continue
 
-            # Put information into a coco annotation element
-            ann = {'id': ann_id,
-                   'bbox': [float(v) for v in [c0, r0, c1 - c0, r1 - r0]],
-                   'category_id': main_class_label_str_to_coco_id[getattr(d, column_main_class)],
-                   'image_id': fn_patch_to_image_id[fn_patch]}
-            for col in columns_subtasks:
-                ann[f'category_{col}_id'] = sub_class_label_str_to_coco_id[col][getattr(d, col)]
+            # Loop through each of the sub-images/patches and see if the current box is in it
+            for fn_patch in fn_to_list_of_fn_patches[fn]:
 
-            coco['annotations'].append(ann)
-            ann_id += 1
+                target_crs = fn_to_crs[fn]  # The crs of the image patch
+                geometry_image_crs = geopandas.GeoSeries([d.geometry], crs=crs_annotations).to_crs(target_crs).iloc[0]
+
+                # Get bbox in pixel coordinates based on the cached geo-transform extracted from the .tif file
+                pixel_coords = rasterio.transform.rowcol(fn_patch_to_transform[fn_patch], geometry_image_crs.bounds[0::2], geometry_image_crs.bounds[1::2])
+                r0 = np.min(pixel_coords[0])
+                r1 = np.max(pixel_coords[0])
+                c0 = np.min(pixel_coords[1])
+                c1 = np.max(pixel_coords[1])
+
+                # Skip boxes not fully inside the image patch
+                if r0 < 0 or r1 >= patch_size or c0 < 0 or c1 >= patch_size:
+                    continue
+
+                # Put information into a coco annotation element
+                ann = {'id': ann_id,
+                       'bbox': [float(v) for v in [c0, r0, c1 - c0, r1 - r0]],
+                       'category_id': main_class_label_str_to_coco_id[getattr(d, column_main_class)],
+                       'image_id': fn_patch_to_image_id[fn_patch]}
+                for col in columns_subtasks:
+                    ann[f'category_{col}_id'] = sub_class_label_str_to_coco_id[col][getattr(d, col)]
+
+                coco['annotations'].append(ann)
+                ann_id += 1
 
     # Write coco to file [before possible train/val splitting]
     fn_coco = output_dataset / 'mscoco_MULTITASK.json'
@@ -273,27 +291,29 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
     odict.dataset.val.dpaths_img = [str(output_image_path)]
     odict.dataset.val.fpaths_coco = [str(fn_coco_val)]
 
-    if idict.mode == 'test':
+    if idict.mode == 'test' or idict.mode == 'production':
         odict.dataset.test = CN()
         odict.dataset.test.dpaths_img = [str(output_image_path)]
         odict.dataset.test.fpaths_coco = [str(fn_coco)]
 
     odict.score_threshold = 0.1 if "score_threshold" not in idict else idict.score_threshold  # Set score_threshold even if not in test mode
 
-    odict.dataset.classes = all_main_class_labels
-    odict.dataset.column_main_class = column_main_class
-    odict.dataset.columns_subtasks = columns_subtasks
-    odict.dataset.multitask_category_id_names = [f'category_{col}_id' for col in columns_subtasks]
-    odict.dataset.classes_subtasks = [f'categories_{col}:{",".join(all_subtask_labels[col])}' for col in columns_subtasks]
+    if annotations_provided:
+        odict.dataset.classes = all_main_class_labels
+        odict.dataset.multitask_category_id_names = [f'category_{col}_id' for col in columns_subtasks]
+        odict.dataset.classes_subtasks = [f'categories_{col}:{",".join(all_subtask_labels[col])}' for col in columns_subtasks]
 
-    ignore_label_for_each_sub_task = idict.dataset.annotations.ignore_label_for_each_sub_task
-    odict.dataset.ignore_id_for_each_sub_task = [sub_class_label_str_to_coco_id[col][str(ignore_label_for_each_sub_task[i])] for i, col in enumerate(columns_subtasks)]  # Convert to the coco ids
+        ignore_label_for_each_sub_task = idict.dataset.annotations.ignore_label_for_each_sub_task
+        odict.dataset.ignore_id_for_each_sub_task = [sub_class_label_str_to_coco_id[col][str(ignore_label_for_each_sub_task[i])] for i, col in enumerate(columns_subtasks)]  # Convert to the coco ids
 
     # Store a listing of patch filenames to original filenames [Cf. post-processing; however, will there be a need for this?]
     fn_patch_to_org_filename = []
     for fn in fn_to_list_of_fn_patches:
         fn_patch_to_org_filename.extend([f'{fn_patch}::::{fn}' for fn_patch in fn_to_list_of_fn_patches[fn]])
     odict.dataset.fn_patch_to_org_filename = fn_patch_to_org_filename
+
+    # Store a listing of filenames to crs [Cf. post-processing]
+    odict.dataset.fn_to_crs = [f'{fn}::::{fn_to_crs[fn]}' for fn in fn_to_crs.keys()]
 
     return odict
 

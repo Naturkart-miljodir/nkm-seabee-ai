@@ -25,19 +25,24 @@ from nrseabee.utils.util_det_eval import get_accuracy_per_subtask
 # %% MAIN
 def test_model(fpath_model, dpath_result, idict, cfg):
     print(f"Predictions to be saved in {str(dpath_result)}")
-    datasetinfo = idict.dataset
 
     device = torch.device(cfg.TEST.DEVICE if torch.cuda.is_available() else "cpu")
 
     score_threshold = idict.score_threshold
-    tile_expand = datasetinfo.tile_expand  # [pixels] How much overlap the sub-images (patches) have on each side
+    tile_expand = idict.dataset.tile_expand  # [pixels] How much overlap the sub-images (patches) have on each side
     use_batched_nms = False  # If true, use non-maximum suppression independently per class
 
+    # Load specified model from file, including meta info and the model_cfg
+    state_dict, meta, model_cfg = util_io.load_model(fpath_model, map_location=device)
+
+    gt_annotations_provided = 'csv' in idict.dataset.annotations
+    # TODO: If we have ground truth, ensure that classes and classes_subtasks match those found in the model_cfg!
+
     # TODO: Consider alternative to copy-pasting these values to the config
-    cfg.DATASET.CLASSES_SUBTASKS = datasetinfo.classes_subtasks
-    cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = datasetinfo.ignore_id_for_each_sub_task
-    cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES = datasetinfo.multitask_category_id_names
-    cfg.DATASET.CLASSES = datasetinfo.classes
+    cfg.DATASET.CLASSES_SUBTASKS = model_cfg.DATASET.CLASSES_SUBTASKS
+    cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = model_cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK
+    cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES = model_cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES
+    cfg.DATASET.CLASSES = model_cfg.DATASET.CLASSES
 
     # Parse the CLASSES_SUBTASKS strings found in cfg
     class_subtask_names = [subtask_str.split(':')[0] for subtask_str in cfg.DATASET.CLASSES_SUBTASKS]
@@ -47,8 +52,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     # %% MODEL
     # Create a model with the extended, multi-task-handling RoiHeads ..
     model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
-    # .. and then load its state from file
-    state_dict, meta, model_cfg = util_io.load_model(fpath_model, map_location=device)
+    # .. and then load (copy) its state from that already loaded from file
     model.load_state_dict(state_dict)
     model.to(device)
     model.eval()
@@ -66,14 +70,14 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         subtask_classes = class_subtask_name_to_classes[subtask_name]
         coco[subtask_name] = [{"id": i, "name": str(subtask_classes[i])} for i in range(len(subtask_classes))]
 
-    if 'test' in datasetinfo:
+    if 'test' in idict.dataset:
         # If test set is specified, use that ..
-        fn_coco = datasetinfo.test.fpaths_coco[0]
-        im_dir = datasetinfo.test.dpaths_img[0]
+        fn_coco = idict.dataset.test.fpaths_coco[0]
+        im_dir = idict.dataset.test.dpaths_img[0]
     else:
         # .. else use the validation set
-        fn_coco = datasetinfo.val.fpaths_coco[0]
-        im_dir = datasetinfo.val.dpaths_img[0]
+        fn_coco = idict.dataset.val.fpaths_coco[0]
+        im_dir = idict.dataset.val.dpaths_img[0]
 
     with open(fn_coco, 'r') as f:
         coco_input = json.load(f)
@@ -88,6 +92,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     # Loop through every (sub) image and process it in turn
     for fn in list_of_image_fns:
         image_id += 1
+
         fn_full = os.path.join(im_dir, fn)
         tmp_eta = (time.time() - tic) / image_id * len(list_of_image_fns) - (time.time() - tic)
         print(f' eta {(tmp_eta/60):.1f} minutes | image_id {image_id:03d} / {len(list_of_image_fns)} | {fn}')
@@ -149,6 +154,10 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     with open(fn_coco, "w") as outfile:
         outfile.write(json.dumps(coco, indent=4))
     print(f' Wrote {fn_coco}')
+
+    if not gt_annotations_provided:
+        print('No ground-truth annotations provided, so not running evaluation code.')
+        return
 
     # Now, if we have a proper ground truth, use it to evaluate the model's output
     # NOTE: Slightly messily handled for now; if we at all should have such functionality here..
