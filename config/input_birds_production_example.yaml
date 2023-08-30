@@ -1,0 +1,18 @@
+mode: production
+task: detection
+score_threshold: 0.1  # For use in test mode only
+model:
+    id: 2022_nina_birds_20230817
+dataset:
+    root: /home/arej/samba/jo/pro/SeaBee/usr/arej/tmp/20230815/
+    # NOTE: Filenames are extracted from the annotation.csv file if annotations are provided, else we use test_filenames
+    # NOTE: Using tif's src.descriptions to extract red, green and blue channels
+    annotations:
+#       csv: None
+        crs: "epsg:4326"
+        column_main_class: species
+        columns_subtasks: [activity,sex,age]
+    test_filenames:
+        - oslofjorden_fyrsteilenenord_20230620/orthophoto/odm_orthophoto.original.tif
+        - Team1Dag4_SondreSkjaelholmen_202305181212/orthophoto/odm_orthophoto.original.tif
+        - rogaland_orrevatnet2_202306291040/orthophoto/odm_orthophoto.original.tif
