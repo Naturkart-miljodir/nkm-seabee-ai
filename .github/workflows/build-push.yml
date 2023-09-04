@@ -1,5 +1,6 @@
 name: Build & push nrseabee image
-
+env:
+  IMAGE_NAME: nrseabee
 on:
   push:
     branches:
@@ -26,7 +27,7 @@ jobs:
       id: meta
       uses: docker/metadata-action@v3
       with:
-        images: europe-west1-docker.pkg.dev/seabee/images/${{ inputs.image_name }}
+        images: europe-west1-docker.pkg.dev/seabee/images/${{ env.IMAGE_NAME }}
         tags: |
           type=sha,prefix=
           type=raw,value=latest
