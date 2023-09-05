@@ -57,6 +57,8 @@ jobs:
         push: true
         file: ./docker/Dockerfile
         tags: ${{ steps.meta.outputs.tags }}
+        cache-from: type=registry,ref=europe-west1-docker.pkg.dev/seabee/images/${{ env.IMAGE_NAME }}:latest
+        cache-to: type=inline
         build-args: |
           CUDAVERSION=11.6.2
           PYTHONVERSION=3.8.12
