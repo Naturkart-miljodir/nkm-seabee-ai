@@ -165,6 +165,7 @@ def softmax(z):
     div = div[:, :, np.newaxis] # dito
     return e_x / div
 
+
 def predict_one_img_merge_mode(model, img, opt, meta, device):
     '''
     img: original large image, predict on smaller tiles and merge
@@ -183,14 +184,20 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
 
     with torch.no_grad():
         for xys in grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
-            xys = [(x,y) for x,y in xys if x is not None]
+            xys = [(x, y) for x, y in xys if x is not None]
 
             image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) for x, y in xys]# C, H, W
-            imgs_flip = [image_patch[:, ::-1, :] for image_patch in image_patches]
-            imgs_mirror = [image_patch[:, :, ::-1] for image_patch in image_patches]
+            imgs_flip = [image_patch[:, ::-1, :] 
+                         for image_patch in image_patches]
+            imgs_mirror = [image_patch[:, :, ::-1] 
+                           for image_patch in image_patches]
 
-            image_patches = np.concatenate((image_patches, imgs_flip, imgs_mirror), axis=0)
-            image_patches = torch.from_numpy(image_patches).type(torch.FloatTensor).to(device=device)
+            image_patches = np.concatenate((image_patches, 
+                                            imgs_flip, 
+                                            imgs_mirror), 
+                                           axis=0)
+            image_patches = torch.from_numpy(image_patches).\
+                type(torch.FloatTensor).to(device=device)
 
             outs = model(image_patches)
             outs = outs.data.cpu().numpy()
@@ -229,8 +236,8 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
                 norm_pred[ind_b] = (pred_class_b[ind_b] - mean_scr[b])/std_scr[b]
             else:
                 norm_pred[ind_b] = 4
-            norm_pred = np.abs(norm_pred)
-            p_value = scipy.stats.norm.sf(abs(norm_pred))*2
+        norm_pred = np.abs(norm_pred)
+        p_value = scipy.stats.norm.sf(abs(norm_pred))*2
 
         # entropy estimation
         temperature = 5.0  # tbd
