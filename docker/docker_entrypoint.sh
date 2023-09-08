@@ -40,7 +40,10 @@ detection_train() {
 
 detection_production() {
     echo "detection production"
-
+    run_pl $1 $2 \
+        nrseabee_det_preproc \
+        nrseabee_det_test \
+        nrseabee_det_postproc
 }
 
 
