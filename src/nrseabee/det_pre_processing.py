@@ -56,7 +56,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         if log_file:
             log_file.write(f'[{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}] ' + s + '\n')
         if verbose:
-            print(s)
+            print(s, flush=True)
 
     _logprint(f'Started: {datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}\n')
 
@@ -131,6 +131,18 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
             scale_factor_x = src.res[0] / pixel_size_target[0]
             scale_factor_y = src.res[1] / pixel_size_target[1]
 
+            _logprint(f"x_res: {src.res[0]}")
+            _logprint(f"y_res: {src.res[1]}")
+            _logprint(f"scale_factor_x: {scale_factor_x}")
+            _logprint(f"scale_factor_y: {scale_factor_y}")
+            _logprint(f"height: {src.height}")
+            _logprint(f"width: {src.width}")
+            tgt_height = int(scale_factor_y * src.height)
+            tgt_width = int(scale_factor_x * src.width)
+            if tgt_height * tgt_width > 3.2e9:
+                _logprint(f"WARNING: File too big {tgt_height}, {tgt_width}")
+                continue
+
             # Read the red, green and blue channels, and re-sample data to target sampling rate
             channel_map = {src.descriptions[i]: i+1 for i in range(src.count)}
             if 'red' not in channel_map:
@@ -138,12 +150,12 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                 channel_map['green'] = 2
                 channel_map['blue'] = 3
                 _logprint(' WARNING: red, green, blue not specified in descriptions; using the three first channels as RGB.')
-            data = src.read(
+            img = src.read(
                 (channel_map['red'], channel_map['green'], channel_map['blue']),
                 out_shape=(3, int(src.height * scale_factor_y), int(src.width * scale_factor_x)),
                 resampling=Resampling.bilinear
             )
-            img = np.transpose(data, (1, 2, 0))  # 'c h w -> h w c'
+            img = np.transpose(img, (1, 2, 0))  # 'c h w -> h w c'
             _logprint(f' original data of shape {src.shape} re-sampled to {img.shape[0:2]}')
 
             # Scale the image's geo-transform to make it fit the new sample rate
@@ -154,6 +166,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
             n_c = int(np.ceil(img.shape[1] / tile_size) + 2)
             img_padded = np.zeros([n_r * tile_size, n_c * tile_size, 3], dtype=np.uint8)
             img_padded[tile_size:(img.shape[0]+tile_size), tile_size:(img.shape[1]+tile_size), :] = img
+            del img
 
             # Loop through every [non-overlapping] tile
             for i_r in range(1, n_r-1):
@@ -196,10 +209,13 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     with open(fn_transform_out, 'w') as jgw_file:
                         a, b, c, d, e, f = transform_patch[:6]
                         jgw_file.write(f"{a:.8f}\n{d:.8f}\n{b:.8f}\n{e:.8f}\n{c:.8f}\n{f:.8f}\n")  # Format the parameters in the order specified for a world file
+                    _logprint(f'Save complete')
 
                     coco['images'].append({"id": image_id, "width": patch_size, "height": patch_size, "file_name": fn_patch})
                     fn_patch_to_image_id[fn_patch] = image_id
                     image_id += 1
+            del img_crop, img_padded
+            _logprint(f"Complete: {fn}")
 
     if annotations_provided:
         # Loop through each row (annotation/bbox), find sub-images it is visible in, and create the coco annotation elements
