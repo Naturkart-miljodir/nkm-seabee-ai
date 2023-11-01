@@ -32,7 +32,7 @@ spec:
                 key: secretKey
         args:
             - "/data/results/output.yml"
-            - "/data/input/nrdata/input/input_birds_production_50.yaml"
+            - "/data/input/nrdata/input/input_birds_production_example.yaml"
         resources:
           requests:
             memory: "128G"
