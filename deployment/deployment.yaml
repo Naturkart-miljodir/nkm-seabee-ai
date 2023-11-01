@@ -10,7 +10,7 @@ spec:
         fsGroup: 219879
       containers:
       - name: nrseabee
-        image: jarlehr/nrseabee:latest
+        image: europe-west1-docker.pkg.dev/seabee/images/nrseabee:latest
         env:
           - name: MINIO_URL
             value: "https://storage.seabee.sigma2.no"
