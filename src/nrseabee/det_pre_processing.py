@@ -64,8 +64,12 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         # Read and convert annotations csv to a geopandas object
         fn_annotations = Path(dataset_root) / dataset.annotations.csv
         gdf = geopandas.read_file(fn_annotations)
+        gdf = gdf[~gdf['filename'].eq('')]  # Filter out empty rows
         gdf.crs = crs_annotations
         gdf['geometry'] = gdf['st_astext'].apply(wkt.loads)  # NOTE/TODO: Likely we are using a 'geom' column instead [and perhaps use from_postgis() instead of read_file()]
+
+        # Filter out all entries where "trainable" is not TRUE
+        gdf = gdf[gdf['trainable'] == 'TRUE']
 
         # Find which main classes and sub-task classes occur in our dataset
         all_main_class_labels = sorted(list(set(gdf[column_main_class])))
@@ -131,14 +135,15 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
             scale_factor_x = src.res[0] / pixel_size_target[0]
             scale_factor_y = src.res[1] / pixel_size_target[1]
 
-            _logprint(f"x_res: {src.res[0]}")
-            _logprint(f"y_res: {src.res[1]}")
-            _logprint(f"scale_factor_x: {scale_factor_x}")
-            _logprint(f"scale_factor_y: {scale_factor_y}")
-            _logprint(f"height: {src.height}")
-            _logprint(f"width: {src.width}")
+            # _logprint(f"x_res: {src.res[0]}")
+            # _logprint(f"y_res: {src.res[1]}")
+            # _logprint(f"scale_factor_x: {scale_factor_x}")
+            # _logprint(f"scale_factor_y: {scale_factor_y}")
+            # _logprint(f"height: {src.height}")
+            # _logprint(f"width: {src.width}")
             tgt_height = int(scale_factor_y * src.height)
             tgt_width = int(scale_factor_x * src.width)
+
             if tgt_height * tgt_width > 3.2e9:
                 _logprint(f"WARNING: File too big {tgt_height}, {tgt_width}")
                 continue
@@ -209,7 +214,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     with open(fn_transform_out, 'w') as jgw_file:
                         a, b, c, d, e, f = transform_patch[:6]
                         jgw_file.write(f"{a:.8f}\n{d:.8f}\n{b:.8f}\n{e:.8f}\n{c:.8f}\n{f:.8f}\n")  # Format the parameters in the order specified for a world file
-                    _logprint(f'Save complete')
+                    # _logprint(f'Save complete')
 
                     coco['images'].append({"id": image_id, "width": patch_size, "height": patch_size, "file_name": fn_patch})
                     fn_patch_to_image_id[fn_patch] = image_id
@@ -227,11 +232,11 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                 _logprint(f'WARNING: {fn} not in fn_to_list_of_fn_patches; likely not a file in suitable format.')
                 continue
 
+            target_crs = fn_to_crs[fn]  # The crs of the image patch
+            geometry_image_crs = geopandas.GeoSeries([d.geometry], crs=crs_annotations).to_crs(target_crs).iloc[0]
+
             # Loop through each of the sub-images/patches and see if the current box is in it
             for fn_patch in fn_to_list_of_fn_patches[fn]:
-
-                target_crs = fn_to_crs[fn]  # The crs of the image patch
-                geometry_image_crs = geopandas.GeoSeries([d.geometry], crs=crs_annotations).to_crs(target_crs).iloc[0]
 
                 # Get bbox in pixel coordinates based on the cached geo-transform extracted from the .tif file
                 pixel_coords = rasterio.transform.rowcol(fn_patch_to_transform[fn_patch], geometry_image_crs.bounds[0::2], geometry_image_crs.bounds[1::2])

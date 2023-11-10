@@ -47,10 +47,15 @@ class MyMultitaskRoIHeads(RoIHeads):
         kwargs = {**needed_params_default, **kwargs}
         super(MyMultitaskRoIHeads, self).__init__(*args, **kwargs)
 
-        self.sub_class_predictors = nn.ModuleList()
-        if self.n_classes_per_sub_task:
-            for n in self.n_classes_per_sub_task:
-                self.sub_class_predictors.append(MySubclassPredictor(self.box_predictor.cls_score.in_features, n))
+        self.n_classes = self.box_predictor.cls_score.out_features
+
+        # Create the sub-class predictors
+        self.sub_class_predictors_for_each_main_task = nn.ModuleList()
+        for n in self.n_classes_per_sub_task:
+            sub_class_predictors = nn.ModuleList()
+            for main_task in range(self.n_classes):
+                sub_class_predictors.append(MySubclassPredictor(self.box_predictor.cls_score.in_features, n))
+            self.sub_class_predictors_for_each_main_task.append(sub_class_predictors)
 
     def forward(
             self,
@@ -90,10 +95,14 @@ class MyMultitaskRoIHeads(RoIHeads):
         box_features = self.box_head(box_features)
         class_logits, box_regression = self.box_predictor(box_features)
 
-        # Create a predictor for each sub-task
-        all_sub_class_logits = []
-        for sub_class_predictor in self.sub_class_predictors:
-            all_sub_class_logits.append(sub_class_predictor(box_features))
+        # Get logits for each sub-task
+        all_sub_class_logits_for_each_main_task = []
+        for sub_class_predictors in self.sub_class_predictors_for_each_main_task:
+            sub_class_logits_for_each_main_task = []
+            for main_task in range(self.n_classes):
+                sub_class_logits = sub_class_predictors[main_task](box_features)
+                sub_class_logits_for_each_main_task.append(sub_class_logits)
+            all_sub_class_logits_for_each_main_task.append(sub_class_logits_for_each_main_task)
 
         result: List[Dict[str, torch.Tensor]] = []
         losses = {}
@@ -109,17 +118,22 @@ class MyMultitaskRoIHeads(RoIHeads):
             # Then we move on to the additional tasks, and store losses in their respective 'loss_classifier_sub{ind}'
             task_ind = 1
             labels_initial_task_cat = torch.cat(labels_initial_task, dim=0)
-            for sub_class_logits in all_sub_class_logits:
+            for sub_class_logits_for_each_main_task in all_sub_class_logits_for_each_main_task:
                 labels_for_this_task_cat = torch.cat([lab[:, task_ind] for lab in labels], dim=0)
                 idx_not_ignore = (labels_initial_task_cat != 0) & (labels_for_this_task_cat != self.ignore_label_for_each_sub_task[task_ind-1])
                 if torch.any(idx_not_ignore):
+                    tmp = [sub_class_logits_for_each_main_task[labels_initial_task_cat[ix]][None, ix].mT for ix in range(len(labels_for_this_task_cat))]
+                    sub_class_logits = torch.stack(tmp, dim=0).squeeze(-1)
                     loss_sub_classifier = F.cross_entropy(sub_class_logits[idx_not_ignore], labels_for_this_task_cat[idx_not_ignore], reduction='sum') / idx_not_ignore.shape[0]  # Make loss for the sub-tasks on the same scale as those from the main one
                     losses[f"loss_classifier_sub{task_ind}"] = loss_sub_classifier
                 task_ind += 1
         else:
             if self.n_classes_per_sub_task:
+                pred_labels_initial_task_cat = torch.tensor([torch.argmax(cl) for cl in class_logits])
                 all_pred_subtask_scores = []
-                for sub_class_logits in all_sub_class_logits:
+                for sub_class_logits_for_each_main_task in all_sub_class_logits_for_each_main_task:
+                    tmp = [sub_class_logits_for_each_main_task[pred_labels_initial_task_cat[ix]][None, ix].mT for ix in range(len(pred_labels_initial_task_cat))]
+                    sub_class_logits = torch.stack(tmp, dim=0).squeeze(-1)
                     pred_scores_subtask = F.softmax(sub_class_logits, -1)
                     all_pred_subtask_scores.append(pred_scores_subtask)
                 all_pred_subtask_scores_combined = torch.cat(all_pred_subtask_scores, 1)
