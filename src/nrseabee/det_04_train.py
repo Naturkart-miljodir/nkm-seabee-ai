@@ -169,6 +169,9 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     # Copy the current script to dpath_output (and add a timestamp as well)
     copied_script_name = time.strftime("%Y%m%d_%H%M") + '_' + os.path.basename(__file__)
     shutil.copy(__file__, os.path.join(dpath_output, copied_script_name))
+    # ... and similarly for the model_multitask_rcnn.py file
+    copied_model_script_name = time.strftime("%Y%m%d_%H%M") + '_' + os.path.basename('model_multitask_rcnn.py')
+    shutil.copy(os.path.join(os.path.dirname(__file__), 'model', 'model_multitask_rcnn.py'), os.path.join(dpath_output, copied_model_script_name))
 
     writer = SummaryWriter(dpath_output)  # Use tensorbard as metric logger
     _logprint(f'Logging using tensorbard [log_dir={dpath_output}]')
@@ -255,4 +258,3 @@ def cli(input, output, config):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
-
