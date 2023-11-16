@@ -12,6 +12,7 @@ import json
 import copy
 import cv2
 from rasterio.windows import Window
+import click
 
 from nrseabee.det_defaults import get_cfg_defaults
 
