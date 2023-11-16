@@ -1,0 +1,22 @@
+mode: train
+task: detection
+model:
+    id: 2023_seabirds_selected_20231116
+    pretrained: none
+dataset:
+    name: 2023_seabirds_selected  # Currently not in use
+    root: /home/arej/samba/jodata9/pro/seabee/data/2023_seabirds_selected/
+    # NOTE: Filenames are extracted from the annotation.csv file if annotations are provided, else we use test_filenames
+    # NOTE: Using tif's src.descriptions to extract red, green and blue channels
+    annotations:
+        csv: "droner_sjofugl-annoteringer-Miniofilepaths20231114_MODIFIED.csv"
+        crs: "epsg:4326"
+        column_main_class: species
+        columns_subtasks: [activity,sex,age]
+        ignore_label_for_each_sub_task: ['0', '0', '0']
+        sub_tasks_main_class_dependent: [true, true, true]
+    val_filenames:  
+        # NOTE: If no validation filenames are provided [a subset of that given in the csv file], train until end and use final model
+         - 2022/Rogaland_Flemmingen_20220628/odm_orthophoto/odm_orthophoto.original.tif
+         - 2022/Bergen_Realfagstaket_20220522/odm_orthophoto/odm_orthophoto.original.tif
+         - 2023/Team1Dag9_grannesholmen_202305231535/orthophoto/odm_orthophoto.original.tif

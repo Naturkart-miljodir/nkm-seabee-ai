@@ -46,6 +46,7 @@ _C.DATASET.TEST.FPATHS_COCO = ["/place/holder/test.json"]
 _C.DATASET.CLASSES = ["place_holder"]
 _C.DATASET.CLASSES_SUBTASKS = []  # A list of strings, one for each subtask, e.g. categories_age:0,1,2,3,5,6. The names and order must match exactly that of the input multitask coco file!
 _C.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = None  # Put the class/category id for tasks that should not be added to the overall loss
+_C.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = None  # A boolean per subtask signalling whether the subtask is dependent on the label of the main class
 _C.DATASET.MULTITASK_CATEGORY_ID_NAMES = None  # A list of names specifying the additional tasks as specified in the multitask coco file, e.g. ['category_sub1_id', 'category_sub2_id, ..] | Note: Use same order as in CLASSES_SUBTASKS.
 
 # # %% MODEL

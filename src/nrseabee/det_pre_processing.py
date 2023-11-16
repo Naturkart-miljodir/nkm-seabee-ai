@@ -1,17 +1,17 @@
 import os
 import rasterio
-from rasterio.enums import Resampling
-import click
 from pathlib import Path
 import numpy as np
 from yacs.config import CfgNode as CN
 import geopandas
-from shapely import wkt
+from shapely import wkt, wkb
 import datetime
 import re
 from PIL import Image
 import json
 import copy
+import cv2
+from rasterio.windows import Window
 
 from nrseabee.det_defaults import get_cfg_defaults
 
@@ -66,7 +66,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         gdf = geopandas.read_file(fn_annotations)
         gdf = gdf[~gdf['filename'].eq('')]  # Filter out empty rows
         gdf.crs = crs_annotations
-        gdf['geometry'] = gdf['st_astext'].apply(wkt.loads)  # NOTE/TODO: Likely we are using a 'geom' column instead [and perhaps use from_postgis() instead of read_file()]
+        gdf['geometry'] = gdf['geom'].apply(wkb.loads)
 
         # Filter out all entries where "trainable" is not TRUE
         gdf = gdf[gdf['trainable'] == 'TRUE']
@@ -135,75 +135,70 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
             scale_factor_x = src.res[0] / pixel_size_target[0]
             scale_factor_y = src.res[1] / pixel_size_target[1]
 
-            # _logprint(f"x_res: {src.res[0]}")
-            # _logprint(f"y_res: {src.res[1]}")
-            # _logprint(f"scale_factor_x: {scale_factor_x}")
-            # _logprint(f"scale_factor_y: {scale_factor_y}")
-            # _logprint(f"height: {src.height}")
-            # _logprint(f"width: {src.width}")
-            tgt_height = int(scale_factor_y * src.height)
-            tgt_width = int(scale_factor_x * src.width)
+            # Scale the image's geo-transform to make it fit the new, targeted sample rate
+            transform_resampled = src.transform * rasterio.Affine.scale(1 / scale_factor_x, 1 / scale_factor_y)
 
-            if tgt_height * tgt_width > 3.2e9:
-                _logprint(f"WARNING: File too big {tgt_height}, {tgt_width}")
-                continue
+            patch_w_raw = int(patch_size / scale_factor_x)
+            patch_h_raw = int(patch_size / scale_factor_y)
+            tile_w_raw = int(tile_size / scale_factor_x)
+            tile_h_raw = int(tile_size / scale_factor_y)
+            tile_expand_raw_x = int(tile_expand / scale_factor_x)
+            tile_expand_raw_y = int(tile_expand / scale_factor_y)
 
-            # Read the red, green and blue channels, and re-sample data to target sampling rate
             channel_map = {src.descriptions[i]: i+1 for i in range(src.count)}
             if 'red' not in channel_map:
                 channel_map['red'] = 1
                 channel_map['green'] = 2
                 channel_map['blue'] = 3
                 _logprint(' WARNING: red, green, blue not specified in descriptions; using the three first channels as RGB.')
-            img = src.read(
-                (channel_map['red'], channel_map['green'], channel_map['blue']),
-                out_shape=(3, int(src.height * scale_factor_y), int(src.width * scale_factor_x)),
-                resampling=Resampling.bilinear
-            )
-            img = np.transpose(img, (1, 2, 0))  # 'c h w -> h w c'
-            _logprint(f' original data of shape {src.shape} re-sampled to {img.shape[0:2]}')
 
-            # Scale the image's geo-transform to make it fit the new sample rate
-            transform_resampled = src.transform * rasterio.Affine.scale(1 / scale_factor_x, 1 / scale_factor_y)
+            n_r = int(np.ceil(src.height / tile_h_raw))
+            n_c = int(np.ceil(src.width / tile_w_raw))
 
-            # Pad image with zeros so that the non-border tiles cover the original image
-            n_r = int(np.ceil(img.shape[0] / tile_size) + 2)
-            n_c = int(np.ceil(img.shape[1] / tile_size) + 2)
-            img_padded = np.zeros([n_r * tile_size, n_c * tile_size, 3], dtype=np.uint8)
-            img_padded[tile_size:(img.shape[0]+tile_size), tile_size:(img.shape[1]+tile_size), :] = img
-            del img
+            def read_with_padding(src, bands, col_off, row_off, width, height, pad_value=0):
+                # Calculate valid window parameters
+                col_off_valid = max(col_off, 0)
+                row_off_valid = max(row_off, 0)
+                if col_off < 0:
+                    width = width + col_off
+                if row_off < 0:
+                    height = height + row_off
+                width_valid = min(width, src.width - col_off_valid)
+                height_valid = min(height, src.height - row_off_valid)
 
-            # Loop through every [non-overlapping] tile
-            for i_r in range(1, n_r-1):
+                # Read the valid window
+                window = Window(col_off=col_off_valid, row_off=row_off_valid, width=width_valid, height=height_valid)
+                data = src.read(bands, window=window)
+
+                # Pad the array if necessary
+                pad_width = ((0, 0), (max(-row_off, 0), max(row_off + height - src.height, 0)), (max(-col_off, 0), max(col_off + width - src.width, 0)))
+                data_padded = np.pad(data, pad_width, 'constant', constant_values=pad_value)
+
+                return data_padded
+
+            # Loop through every tile
+            for i_r in range(0, n_r):
                 print(f' Doing tile row {i_r}/{n_r-2}')
-                for i_c in range(1, n_c-1):
-                    # Create a crop having this tile in the center of a 3x3 layout
-                    r0 = tile_size * (i_r-1)
-                    r1 = tile_size * (i_r + 2)
-                    c0 = tile_size * (i_c-1)
-                    c1 = tile_size * (i_c + 2)
-                    img_crop = img_padded[r0:r1, c0:c1, :]
+                for i_c in range(0, n_c):
+                    # Read the red, green and blue channels, expand (and possibly pad) them creating spatial overlap
+                    padded_data = read_with_padding(src, bands=(channel_map['red'], channel_map['green'], channel_map['blue']), col_off=i_c*tile_w_raw-tile_expand_raw_x, row_off=i_r*tile_h_raw-tile_expand_raw_y, width=patch_w_raw, height=patch_h_raw, pad_value=255)
 
-                    r0_offset = r0 - tile_size
-                    c0_offset = c0 - tile_size
-
-                    # After creating this larger 3x3 tiled image, trim the sides so that we end up with the desired amount of overlap
-                    large_tile_trim = tile_size - tile_expand
-                    r0_offset += large_tile_trim
-                    c0_offset += large_tile_trim
-                    img_crop = img_crop[large_tile_trim:-large_tile_trim, large_tile_trim:-large_tile_trim, :]
-
-                    if np.sum(img_crop) == 0:  # TODO: Consider filtering on _ratio_ of blank pixels instead
+                    # If all pixels ares white (no value), skip this patch | TODO: Consider filtering on _ratio_ of blank pixels instead
+                    if np.all(padded_data == 255):
                         _logprint(f' Skipping blank sub-image {fn} | ({i_r}_{i_c})')
                         continue
 
+                    # Re-sample data to target sampling rate
+                    img_crop = cv2.resize(np.transpose(padded_data, (1, 2, 0)), (patch_size, patch_size), interpolation=cv2.INTER_LINEAR)
+
                     fn_patch = re.sub("[^0-9a-zA-Z]+", '_', fn) + f"_{i_r}_{i_c}.jpg"  # "Safe" filename to string
+
                     if fn in fn_to_list_of_fn_patches:
                         fn_to_list_of_fn_patches[fn].append(fn_patch)
                     else:
                         fn_to_list_of_fn_patches[fn] = [fn_patch]
 
-                    transform_patch = transform_resampled * rasterio.Affine.translation(c0_offset, r0_offset)
+                    transform_patch = transform_resampled * rasterio.Affine.translation(i_c * tile_size - tile_expand, i_r * tile_size - tile_expand)
                     fn_patch_to_transform[fn_patch] = transform_patch
 
                     # Save the image patch as a separate jpg file, and store the accompanying geo-transform as well
@@ -214,13 +209,10 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     with open(fn_transform_out, 'w') as jgw_file:
                         a, b, c, d, e, f = transform_patch[:6]
                         jgw_file.write(f"{a:.8f}\n{d:.8f}\n{b:.8f}\n{e:.8f}\n{c:.8f}\n{f:.8f}\n")  # Format the parameters in the order specified for a world file
-                    # _logprint(f'Save complete')
 
                     coco['images'].append({"id": image_id, "width": patch_size, "height": patch_size, "file_name": fn_patch})
                     fn_patch_to_image_id[fn_patch] = image_id
                     image_id += 1
-            del img_crop, img_padded
-            _logprint(f"Complete: {fn}")
 
     if annotations_provided:
         # Loop through each row (annotation/bbox), find sub-images it is visible in, and create the coco annotation elements
@@ -324,8 +316,12 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         odict.dataset.multitask_category_id_names = [f'category_{col}_id' for col in columns_subtasks]
         odict.dataset.classes_subtasks = [f'categories_{col}:{",".join(all_subtask_labels[col])}' for col in columns_subtasks]
 
-        ignore_label_for_each_sub_task = idict.dataset.annotations.ignore_label_for_each_sub_task
-        odict.dataset.ignore_id_for_each_sub_task = [sub_class_label_str_to_coco_id[col][str(ignore_label_for_each_sub_task[i])] for i, col in enumerate(columns_subtasks)]  # Convert to the coco ids
+        if 'ignore_label_for_each_sub_task' in idict.dataset.annotations:
+            ignore_label_for_each_sub_task = idict.dataset.annotations.ignore_label_for_each_sub_task
+            odict.dataset.ignore_id_for_each_sub_task = [sub_class_label_str_to_coco_id[col][str(ignore_label_for_each_sub_task[i])] for i, col in enumerate(columns_subtasks)]  # Convert to the coco ids
+
+        if 'sub_tasks_main_class_dependent' in idict.dataset.annotations:
+            odict.dataset.sub_tasks_main_class_dependent = idict.dataset.annotations.sub_tasks_main_class_dependent
 
     # Store a listing of patch filenames to original filenames [Cf. post-processing; however, will there be a need for this?]
     fn_patch_to_org_filename = []

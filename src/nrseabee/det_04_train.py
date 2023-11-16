@@ -52,6 +52,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     # TODO: Consider alternative to copy-pasting these values to the config
     cfg.DATASET.CLASSES_SUBTASKS = idict.dataset.classes_subtasks
     cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = idict.dataset.ignore_id_for_each_sub_task
+    cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = idict.dataset.sub_tasks_main_class_dependent
     cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES = idict.dataset.multitask_category_id_names
     cfg.DATASET.CLASSES = idict.dataset.classes
     cfg.DATASET.TRAIN.FPATHS_COCO = idict.dataset.train.fpaths_coco
@@ -101,7 +102,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
 
     # Create a model with the extended, multi-task-handling RoiHeads
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
-    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
+    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
 
     if cfg.INITIAL_MODEL and not cfg.INITIAL_MODEL.lower() == 'none':
         state_dict, meta, model_cfg = load_model(cfg.INITIAL_MODEL)

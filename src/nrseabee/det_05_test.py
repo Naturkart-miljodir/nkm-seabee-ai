@@ -41,6 +41,11 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     # TODO: Consider alternative to copy-pasting these values to the config
     cfg.DATASET.CLASSES_SUBTASKS = model_cfg.DATASET.CLASSES_SUBTASKS
     cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = model_cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK
+    if 'sub_tasks_main_class_dependent' in model_cfg.DATASET:
+        cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = model_cfg.DATASET.sub_tasks_main_class_dependent
+    else:
+        print(' WARNING: No SUB_TASKS_MAIN_CLASS_DEPENDENT found in model_cfg, so setting to default value of [False, False, False].')
+        cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = [False, False, False]
     cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES = model_cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES
     cfg.DATASET.CLASSES = model_cfg.DATASET.CLASSES
 
@@ -51,7 +56,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
 
     # %% MODEL
     # Create a model with the extended, multi-task-handling RoiHeads ..
-    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
     # .. and then load (copy) its state from that already loaded from file
     model.load_state_dict(state_dict)
     model.to(device)
