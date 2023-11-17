@@ -167,6 +167,10 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                 width_valid = min(width, src.width - col_off_valid)
                 height_valid = min(height, src.height - row_off_valid)
 
+                # If alpha channel is available, read it as well
+                if src.count > 3:
+                    bands = bands + (4,)
+
                 # Read the valid window
                 window = Window(col_off=col_off_valid, row_off=row_off_valid, width=width_valid, height=height_valid)
                 data = src.read(bands, window=window)
@@ -182,12 +186,15 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                 print(f' Doing tile row {i_r}/{n_r-2}')
                 for i_c in range(0, n_c):
                     # Read the red, green and blue channels, expand (and possibly pad) them creating spatial overlap
-                    padded_data = read_with_padding(src, bands=(channel_map['red'], channel_map['green'], channel_map['blue']), col_off=i_c*tile_w_raw-tile_expand_raw_x, row_off=i_r*tile_h_raw-tile_expand_raw_y, width=patch_w_raw, height=patch_h_raw, pad_value=255)
+                    padded_data = read_with_padding(src, bands=(channel_map['red'], channel_map['green'], channel_map['blue']), col_off=i_c*tile_w_raw-tile_expand_raw_x, row_off=i_r*tile_h_raw-tile_expand_raw_y, width=patch_w_raw, height=patch_h_raw)
 
-                    # If all pixels ares white (no value), skip this patch | TODO: Consider filtering on _ratio_ of blank pixels instead
-                    if np.all(padded_data == 255):
-                        _logprint(f' Skipping blank sub-image {fn} | ({i_r}_{i_c})')
-                        continue
+                    if src.count > 3:
+                        no_value_mask = padded_data[-1, ...] == 0
+                        if np.all(no_value_mask):  # TODO: Consider filtering on _ratio_ of blank pixels instead
+                            _logprint(f' Skipping blank sub-image {fn} | ({i_r}_{i_c})')
+                            continue
+                        padded_data[:3, no_value_mask] = 0  # Set RGB to 0 where alpha is 0 ...
+                        padded_data = padded_data[:3, ...]  # ... and then remove the alpha channel
 
                     # Re-sample data to target sampling rate
                     img_crop = cv2.resize(np.transpose(padded_data, (1, 2, 0)), (patch_size, patch_size), interpolation=cv2.INTER_LINEAR)
