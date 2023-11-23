@@ -160,7 +160,7 @@ def get_accuracy_per_subtask(dt_ds, gt_ds, n_classes_per_sub_task, ignore_label_
 
 # %% EVALUATE ONE EPOCH
 @torch.no_grad()
-def evaluate_one_epoch(model, data_loader, device, n_epochs=1):
+def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0):
     model.eval()
     epoch_gt_ds = {'images': [], 'categories': [], 'annotations': []}
     epoch_dt_ds = {'images': [], 'categories': [], 'annotations': []}
@@ -179,7 +179,7 @@ def evaluate_one_epoch(model, data_loader, device, n_epochs=1):
 
             # Convert the outputs to COCO-(like)-format
             batch_gt_ds, ann_gt_id = convert_to_batch_ds(images, targets, i_sample, ann_id=ann_gt_id)
-            batch_dt_ds, ann_dt_id = load_output_to_batch_ds(batch_gt_ds, outputs, i_sample, ann_id=ann_dt_id)
+            batch_dt_ds, ann_dt_id = load_output_to_batch_ds(batch_gt_ds, outputs, i_sample, sc_thrsh=score_threshold, ann_id=ann_dt_id)
             i_sample += len(targets)
 
             # Accumulate outputs / predictions

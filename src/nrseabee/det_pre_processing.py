@@ -1,10 +1,11 @@
 import os
 import rasterio
+import click
 from pathlib import Path
 import numpy as np
 from yacs.config import CfgNode as CN
 import geopandas
-from shapely import wkt, wkb
+from shapely import wkb
 import datetime
 import re
 from PIL import Image
@@ -12,7 +13,6 @@ import json
 import copy
 import cv2
 from rasterio.windows import Window
-import click
 
 from nrseabee.det_defaults import get_cfg_defaults
 

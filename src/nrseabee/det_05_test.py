@@ -41,8 +41,8 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     # TODO: Consider alternative to copy-pasting these values to the config
     cfg.DATASET.CLASSES_SUBTASKS = model_cfg.DATASET.CLASSES_SUBTASKS
     cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = model_cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK
-    if 'sub_tasks_main_class_dependent' in model_cfg.DATASET:
-        cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = model_cfg.DATASET.sub_tasks_main_class_dependent
+    if 'SUB_TASKS_MAIN_CLASS_DEPENDENT' in model_cfg.DATASET:
+        cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = model_cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT
     else:
         print(' WARNING: No SUB_TASKS_MAIN_CLASS_DEPENDENT found in model_cfg, so setting to default value of [False, False, False].')
         cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = [False, False, False]

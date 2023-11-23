@@ -1,4 +1,4 @@
-# %% FUNC 
+# %% FUNC
 # ref: https://github.com/pytorch/vision/blob/main/references/detection/engine.py
 import math
 import numpy as np
@@ -13,7 +13,7 @@ from .util_dist import reduce_dict
 global_iter = 0
 
 
-def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, writer=None):
+def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, loss_scalings_dict=None, writer=None):
     global global_iter
     model.train()
 
@@ -22,6 +22,9 @@ def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, wri
         targets = [{k: v.to(device) for k, v in t.items()} for t in targets]
 
         loss_dict = model(images, targets)
+        if loss_scalings_dict:
+            for key in loss_dict.keys():
+                loss_dict[key] *= loss_scalings_dict[key]
         loss = sum(loss for loss in loss_dict.values())
 
         # reduce losses over all GPUs for logging purpose
@@ -47,7 +50,7 @@ def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, wri
     return
 
 
-def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, device, epoch, writer=None):
+def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, device, epoch, loss_scalings_dict=None, writer=None):
     global global_iter
     model.train()
 
@@ -60,6 +63,9 @@ def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, dev
         targets = [{k: v.to(device) for k, v in t.items()} for t in targets]
 
         loss_dict = model(images, targets)
+        if loss_scalings_dict:
+            for key in loss_scalings_dict.keys():
+                loss_dict[key] *= loss_scalings_dict[key]
         loss = sum(loss for loss in loss_dict.values())
 
         # reduce losses over all GPUs for logging purpose

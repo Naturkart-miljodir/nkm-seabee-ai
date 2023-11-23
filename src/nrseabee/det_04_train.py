@@ -61,6 +61,8 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     cfg.DATASET.VAL.DPATHS_IMG = idict.dataset.val.dpaths_img
     cfg.INITIAL_MODEL = 'none' if idict.model.pretrained.lower() == 'none' else os.path.join(cfg.DPATH_PRETRAINED, idict.model.pretrained)
 
+    loss_scalings_dict = {a[0]: float(a[1]) for a in [a.split('::::') for a in cfg.TRAIN.LOSS_SCALINGS_DICT]} if cfg.TRAIN.LOSS_SCALINGS_DICT else None
+
     if cfg.DATASET.CLASSES_SUBTASKS or cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK:
         assert len(cfg.DATASET.CLASSES_SUBTASKS) == len(cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK), f'Number of subtasks in cfg.DATASET.CLASSES_SUBTASKS != number in cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK'
 
@@ -182,17 +184,17 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     for epoch in range(cfg.TRAIN.MAX_EPOCH):
         _logprint(f'Starting epoch {epoch} / {cfg.TRAIN.MAX_EPOCH} .. [n_iterations={len(train_loader)}]')
         if lr_name.startswith("cyclic"): # or opt_name.lower() == "adamw":
-            train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, writer=writer)
+            train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, writer=writer)
         else:
             if isinstance(scheduler, torch.optim.lr_scheduler.StepLR):
-                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, writer=writer)
             else:
-                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, writer=writer)
             scheduler.step()
 
         if (cfg.VAL.N_FREQ < 1e7) and (epoch % cfg.VAL.N_FREQ == 0):
             _logprint(f'Validating.. [n_iterations={len(val_loader)} x {cfg.VAL.N_REP_EPOCHS}]')
-            eval, eval_single_class, accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = evaluate_one_epoch(model, val_loader, device, n_epochs=cfg.VAL.N_REP_EPOCHS)
+            eval, eval_single_class, accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = evaluate_one_epoch(model, val_loader, device, n_epochs=cfg.VAL.N_REP_EPOCHS, score_threshold=idict.score_threshold)
             writer.add_scalar('AP', eval.stats[0], epoch)  # Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ]
             writer.add_scalar('AP50', eval.stats[1], epoch)  # Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ]
             writer.add_scalar('AR', eval.stats[8], epoch)  # Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ]

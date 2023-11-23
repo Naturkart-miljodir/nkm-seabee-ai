@@ -73,6 +73,7 @@ _C.TRAIN.STEPS = 40  # [epochs] For use in StepLR scheduler
 _C.TRAIN.SKIP_EMPTY = False  # Skip images without annotation
 _C.TRAIN.LR_SCHEDULER = "StepLR"  # "cyclic", "lambda", "multi","steplr", "cosine"
 _C.TRAIN.SAVE_FREQ = 10  # [epoch] Save every n-th epoch
+_C.TRAIN.LOSS_SCALINGS_DICT = ['loss_objectness::::10']  # E.g. ['loss_objectness::::10'] will scale the loss_objectness by a factor of 10
 
 # %% VAL
 _C.VAL = CN()
