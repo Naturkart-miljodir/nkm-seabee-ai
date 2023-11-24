@@ -158,6 +158,24 @@ def get_accuracy_per_subtask(dt_ds, gt_ds, n_classes_per_sub_task, ignore_label_
             accuracy_per_sub[i] = n_subs_correct[i] / (n_subs_correct[i] + n_subs_incorrect[i])
     return accuracy_per_sub, n_subs_correct, n_subs_incorrect, n_subs_ignore
 
+
+def get_confusion_matrix_for_main_task(dt_ds, gt_ds, iou_threshold=0.5):
+    # NOTE/TODO: This is done very inelegantly/inefficiently for now.
+    n_classes = len(gt_ds['categories'])
+    confusion_matrix = np.zeros((n_classes, n_classes))
+    for im in dt_ds['images']:
+        im_id = im['id']
+        anns_pred = [ann for ann in dt_ds['annotations'] if ann['image_id'] == im_id]
+        anns_gt = [ann for ann in gt_ds['annotations'] if ann['image_id'] == im_id]
+
+        for ann in anns_pred:
+            bbox_dt = box_convert(torch.tensor(ann['bbox']), in_fmt='xywh', out_fmt='xyxy')
+            ann_gt = find_best_iou_match(bbox_dt, anns_gt, iou_threshold)
+            if ann_gt:
+                confusion_matrix[ann_gt['category_id']-1, ann['category_id']-1] += 1
+    return confusion_matrix
+
+
 # %% EVALUATE ONE EPOCH
 @torch.no_grad()
 def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0):

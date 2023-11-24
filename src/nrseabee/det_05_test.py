@@ -19,7 +19,7 @@ import copy
 from pycocotools.coco import COCO
 import numpy as np
 from pycocotools.cocoeval import COCOeval
-from nrseabee.utils.util_det_eval import get_accuracy_per_subtask
+from nrseabee.utils.util_det_eval import get_accuracy_per_subtask, get_confusion_matrix_for_main_task
 
 
 # %% MAIN
@@ -205,6 +205,14 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(coco, coco_input_border_filtered, n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK)
     results_string += f'accuracy_per_subtask: {accuracy_per_subtask}, n_subs_correct: {n_subs_correct}, n_subs_incorrect: {n_subs_incorrect}, n_subs_ignore: {n_subs_ignore}\n'
 
+    # Get a confusion matrix for the main task, and store it as a comma-separated text file
+    conf_matrix_main_task = get_confusion_matrix_for_main_task(coco, coco_input_border_filtered, iou_threshold=0.5)
+    category_names = [cat['name'] for cat in coco['categories']]
+    fn_conf_matrix = dpath_result / 'confusion_matrix_main_task.csv'
+    np.savetxt(fn_conf_matrix, conf_matrix_main_task, delimiter=',', fmt='%d', header=','.join(category_names))  # Write the confusion matrix to a csv file, having the category names as column headers
+    print(f' Wrote {fn_conf_matrix}')
+    results_string += f'Accuracy main task: {np.sum(np.diag(conf_matrix_main_task)) / np.sum(conf_matrix_main_task)} (see separate file for confusion matrix)\n'
+
     # Now, ignore the different classes when running COCOEval; simply report on whether detecting the object or not
     for annotation in coco['annotations']:
         annotation['category_id'] = 1
@@ -227,7 +235,7 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     with open(fn_results_string, "w") as text_file:
         text_file.write(results_string)
     print(f' Wrote {fn_results_string}')
-
+    print(results_string)
 
 
 @click.command()
