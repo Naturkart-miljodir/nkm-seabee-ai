@@ -31,16 +31,16 @@ spec:
                 name: nrminio-cred
                 key: secretKey
         args:
-            - /data/work/output.yml
-            - /home/seabee/config/train_runde_2022_msi_niva_kube.yaml
+            - "/data/results/output.yml"
+            - "/data/input/nrdata/input/input_birds_production_50.yaml"
         resources:
           requests:
-            memory: "24G"
+            memory: "128G"
             cpu: "1"
             nvidia.com/gpu: "1"
           limits:
-            memory: "48G"
-            cpu: "12"
+            memory: "128G"
+            cpu: "1"
             nvidia.com/gpu: "1"
         securityContext:
             runAsGroup: 219879
@@ -49,9 +49,12 @@ spec:
         - name: persistence
           mountPath: /data/input
           subPath: data/
-      imagePullSecrets:
-      - name: jhrsec
+        - name: work
+          mountPath: /data/work
       volumes:
+      - name: work
+        emptyDir:
+          sizeLimit: 1Ti
       - name: persistence
         persistentVolumeClaim:
           claimName: 71aea088-9e00-4f3c-adf7-0579fe1c38b8
