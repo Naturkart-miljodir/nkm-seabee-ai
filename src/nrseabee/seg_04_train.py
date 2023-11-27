@@ -15,6 +15,7 @@ from yacs.config import CfgNode as CN
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.dataset.SegDataset import TrainSegmDataset
 from nrseabee.loss.combo_loss import ComboLoss
+from nrseabee.loss.seabee_Loss import ACW_loss
 from nrseabee.utils.util_seg import Meter, ProgressMeter, AverageMeter
 from nrseabee.utils.util_io import (
     load_model, save_model, import_model, export_model, model_exists
@@ -136,12 +137,19 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
     avg_val_loss = AverageMeter("Val_Loss", ":6.4f")
     avg_acc = AverageMeter("Acc", ":6.4f")
     avg_iou = AverageMeter("IOU", ":6.4f")
-    progress = ProgressMeter(len(val_loader), [avg_val_loss, avg_acc, avg_iou], prefix="Val_epoch: [{}]".format(epoch))
+    progress = ProgressMeter(len(val_loader), 
+                             [avg_val_loss, avg_acc, avg_iou], 
+                             prefix="Val_epoch: [{}]".format(epoch))
     n_classes = bins_hist.shape[0] - 1
-    avg_score_values = [AverageMeter("class_" + str(i) + "_score", ":6.4f") 
-                        for i in range(0, n_classes)]
-    avg_score_values_sq = [AverageMeter("class_" + str(i) + "_score_sq", ":6.4f") 
-                           for i in range(0, n_classes)]
+    # avg_score_values = [AverageMeter("class_" + str(i) + "_score", ":6.4f") 
+    #                     for i in range(0, n_classes)]
+    # avg_score_values_sq = [AverageMeter("class_" + str(i) + "_score_sq", ":6.4f") 
+    #                        for i in range(0, n_classes)]
+    
+    avg_score_values = np.zeros((n_classes))
+    avg_score_values_sq = np.zeros((n_classes))
+    count_class = np.zeros((n_classes))
+
     model.eval()
 
     with torch.no_grad():
@@ -149,14 +157,15 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
             inputs, targets = inputs.to(device), targets.to(device)
             outputs = model(inputs)
 
-            for i in range(0, n_classes):
-                ind_i = torch.where(targets == i)
-                if len(ind_i[0]) > 0:
-                    scores_i = outputs[:, i, :, :]
-                    score_i = scores_i[ind_i].mean()
-                    avg_score_values[i].update(score_i)
-                    scr_sq_i = (scores_i[ind_i] ** 2).mean()
-                    avg_score_values_sq[i].update(scr_sq_i)
+            for cl in range(0, n_classes):
+                ind_cl = torch.where(targets == cl)
+                if len(ind_cl[0]) > 0:
+                    scores_cl = outputs[:, cl, :, :]
+                    score_cl = scores_cl[ind_cl].sum()
+                    avg_score_values[cl] = avg_score_values[cl] + score_cl
+                    scr_sq_cl = (scores_cl[ind_cl] ** 2).sum()
+                    avg_score_values_sq[cl] = avg_score_values_sq[cl] + scr_sq_cl
+                    count_class[cl] = count_class[cl] + len(ind_cl[0])
 
             # compute & record loss
             loss = criterion(outputs, targets)
@@ -164,19 +173,26 @@ def validate_one_epoch(val_loader, model, criterion, device, print_freq, epoch, 
 
             pred = outputs.data.max(1)[1].cpu().numpy()
             # compute & record accuracy
-            acc1 = _accuracy_from_output(pred, targets, ignore_index=ignore_index)
+            acc1 = _accuracy_from_output(pred, targets, 
+                                         ignore_index=ignore_index)
             avg_acc.update(acc1)
 
             # compute & record miou
-            mIU = compute_iou(pred, targets, bins_hist, ignore_index=ignore_index)
+            mIU = compute_iou(pred, targets, bins_hist, 
+                              ignore_index=ignore_index)
             avg_iou.update(mIU)
 
             if i % print_freq == 0:
                 progress.display(i)
 
+    for cl in range(0, n_classes):
+        avg_score_values[cl] = avg_score_values[cl] / count_class[cl]
+        avg_score_values_sq[cl] = avg_score_values_sq[cl] / count_class[cl]
+
     print(f"* Acc: {avg_acc.val:.3f}, IOU: {avg_iou.val:.3f}")
     return (avg_val_loss.val, avg_acc.val, avg_iou.val,
             avg_score_values, avg_score_values_sq)
+
 
 def load_model_train(idict, cfg):
     model_name = idict.model.network
@@ -188,7 +204,7 @@ def load_model_train(idict, cfg):
     if model_name == "unet":
         from nrseabee.model.model_UNET import ResUNET
         model = ResUNET(in_channels=in_channels, n_classes=n_classes, pretrained_local=pretrained_local, backbone=backbone)
-    elif model_name =="deeplab":
+    elif model_name == "deeplab":
         from nrseabee.model.model_DeepLabV3Plus import DeepLabV3Plus
         model = DeepLabV3Plus(in_channels=in_channels, n_classes=n_classes, planes_aspp=128, planes_final=128, pretrained_local=pretrained_local)
     elif model_name == "ddcm":
@@ -346,14 +362,13 @@ def train_model(dpath_output, idict, cfg):
         # update average score values
         mean_scr, std_scr = [], []
         for i in range(0, len(datasetinfo["classes"])):
-            if avg_scr[i].val == 0:
+            if avg_scr[i] == 0:
                 mean_scr.append(0)
                 std_scr.append(0)
             else:
-                mean_scr.append(float(avg_scr[i].val.cpu().numpy()))
-                std_scr.append(np.sqrt(float(avg_scr_sq[i].val.cpu().numpy()) - 
-                                             float(avg_scr[i].val.cpu().numpy()) ** 2))
-
+                mean_scr.append(float(avg_scr[i]))
+                std_scr.append(np.sqrt(float(avg_scr_sq[i]) - 
+                                       float(avg_scr[i]) ** 2))
         output_meta = dict(
             epoch=epoch,
             loss=f"{mloss:.6f}",
@@ -361,8 +376,8 @@ def train_model(dpath_output, idict, cfg):
             iou=f"{miou:.6f}",
             codes=datasetinfo["codes"],
             classes=datasetinfo["classes"],
-            mean_scr = [f"{val:.6f}" for val in mean_scr],
-            std_scr = [f"{val:.6f}" for val in std_scr]
+            mean_scr=[f"{val:.6f}" for val in mean_scr],
+            std_scr=[f"{val:.6f}" for val in std_scr]
         )
         dpath_epoch = dpath_output / f'model_{epoch}.zip'
 
@@ -383,8 +398,8 @@ def train_model(dpath_output, idict, cfg):
                 loss=mloss,
                 acc=macc,
                 iou=miou,
-                mean_scr = [f"{val:.6f}" for val in mean_scr],
-                std_scr = [f"{val:.6f}" for val in std_scr]
+                mean_scr=[f"{val:.6f}" for val in mean_scr],
+                std_scr=[f"{val:.6f}" for val in std_scr]
             )
 
             with open(fpath_record, 'a') as f:

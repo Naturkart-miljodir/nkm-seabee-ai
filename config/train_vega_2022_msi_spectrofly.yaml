@@ -1,8 +1,8 @@
 mode: train
 task: segmentation
 model:
-    id: boot_edge_edge
-    network: kg_unet  
+    id: black_sabbath_1
+    network: ddcm  
     # pretrained: my_pretrain_id
 dataset:
     name: 2022_vega_msi_spectrofly
@@ -17,6 +17,6 @@ dataset:
     annotations: Kelpmap_Annotation.gpkg
     test_areas: [3, 11]
     val_areas: [2]
-    class_attr: lev3_name
-    code_attr: lev3_code
+    class_attr: lev1_name
+    code_attr: lev1_code
     area_attr: subareas
