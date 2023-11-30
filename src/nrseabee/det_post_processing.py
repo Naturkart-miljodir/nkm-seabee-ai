@@ -61,11 +61,11 @@ def georeference_output(dpath_result, idict, cfg):
         a, d, b, e, c, f = [float(line.strip()) for line in jgw_lines]
         geotransform = rasterio.transform.Affine(a, b, c, d, e, f)
 
-        if image_id not in annotations_by_image_id:
+        if im['id'] not in annotations_by_image_id:
             continue
 
         # Create a panda dataframe from the annotations matching the current image id
-        df_tmp = pd.DataFrame(annotations_by_image_id[image_id])
+        df_tmp = pd.DataFrame(annotations_by_image_id[im['id']])
 
         # Create a polygon geometry for each annotation using the bounding box coordinates and the file's geo-transform
         def create_polygon(row):
