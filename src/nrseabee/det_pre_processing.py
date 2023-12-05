@@ -206,7 +206,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     else:
                         fn_to_list_of_fn_patches[fn] = [fn_patch]
 
-                    transform_patch = transform_resampled * rasterio.Affine.translation(i_c * tile_size - tile_expand, i_r * tile_size - tile_expand)
+                    transform_patch = transform_resampled * rasterio.Affine.translation(i_c * tile_w_raw * scale_factor_x - tile_expand, i_r * tile_h_raw * scale_factor_y - tile_expand)
                     fn_patch_to_transform[fn_patch] = transform_patch
 
                     # Save the image patch as a separate jpg file, and store the accompanying geo-transform as well
