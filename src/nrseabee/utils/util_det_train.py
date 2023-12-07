@@ -13,7 +13,7 @@ from .util_dist import reduce_dict
 global_iter = 0
 
 
-def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, loss_scalings_dict=None, writer=None):
+def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, loss_scalings_dict=None, grad_clip=None, writer=None):
     global global_iter
     model.train()
 
@@ -42,6 +42,20 @@ def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, los
 
         optimizer.zero_grad()
         loss.backward()
+
+        # Calculate and store the cumulative gradient norms
+        total_norm = 0
+        for p in model.parameters():
+            if p.grad is not None:
+                param_norm = p.grad.data.norm(2)
+                total_norm += param_norm.item() ** 2
+        total_norm = total_norm ** 0.5
+        if writer is not None:
+            writer.add_scalar('grad_norm', total_norm, global_iter)
+
+        if grad_clip:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
+
         optimizer.step()
         if scheduler:
             scheduler.step()
@@ -50,7 +64,7 @@ def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, los
     return
 
 
-def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, device, epoch, loss_scalings_dict=None, writer=None):
+def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, device, epoch, loss_scalings_dict=None, grad_clip=None, writer=None):
     global global_iter
     model.train()
 
@@ -83,6 +97,20 @@ def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, dev
 
         optimizer.zero_grad()
         loss.backward()
+
+        # Calculate and store the cumulative gradient norms
+        total_norm = 0
+        for p in model.parameters():
+            if p.grad is not None:
+                param_norm = p.grad.data.norm(2)
+                total_norm += param_norm.item() ** 2
+        total_norm = total_norm ** 0.5
+        if writer is not None:
+            writer.add_scalar('grad_norm', total_norm, global_iter)
+
+        if grad_clip:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
+
         optimizer.step()
         if scheduler_warmup:
             scheduler_warmup.step()

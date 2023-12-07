@@ -63,6 +63,8 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
 
     loss_scalings_dict = {a[0]: float(a[1]) for a in [a.split('::::') for a in cfg.TRAIN.LOSS_SCALINGS_DICT]} if cfg.TRAIN.LOSS_SCALINGS_DICT else None
 
+    grad_clip = cfg.TRAIN.GRAD_CLIP if cfg.TRAIN.GRAD_CLIP else None
+
     if cfg.DATASET.CLASSES_SUBTASKS or cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK:
         assert len(cfg.DATASET.CLASSES_SUBTASKS) == len(cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK), f'Number of subtasks in cfg.DATASET.CLASSES_SUBTASKS != number in cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK'
 
@@ -184,12 +186,12 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     for epoch in range(cfg.TRAIN.MAX_EPOCH):
         _logprint(f'Starting epoch {epoch} / {cfg.TRAIN.MAX_EPOCH} .. [n_iterations={len(train_loader)}]')
         if lr_name.startswith("cyclic"): # or opt_name.lower() == "adamw":
-            train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, writer=writer)
+            train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
         else:
             if isinstance(scheduler, torch.optim.lr_scheduler.StepLR):
-                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             else:
-                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             scheduler.step()
 
         if (cfg.VAL.N_FREQ < 1e7) and (epoch % cfg.VAL.N_FREQ == 0):
