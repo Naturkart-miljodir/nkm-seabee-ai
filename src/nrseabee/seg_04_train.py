@@ -306,7 +306,8 @@ def train_model(dpath_output, idict, cfg):
         num_workers=cfg.NUM_WORKERS)
 
     # %% OPTIMZER
-    criterion = ComboLoss(ignore_index=cfg.DATASET.IGNORE_INDEX).to(device)
+    criterion = ComboLoss(ignore_index=cfg.DATASET.IGNORE_INDEX, 
+                          label_smoothing=0.0).to(device)
     params = init_params_lr(model, cfg.TRAIN)
     optimizer = torch.optim.Adam(params, amsgrad=True)
     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg.TRAIN.STEPS, gamma=cfg.TRAIN.GAMMA)
