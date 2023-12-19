@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from yacs.config import CfgNode as CN
 import geopandas
+import pandas as pd
 from shapely import wkb
 import datetime
 import re
@@ -13,6 +14,7 @@ import json
 import copy
 import cv2
 from rasterio.windows import Window
+from shapely.geometry import box
 
 from nrseabee.det_defaults import get_cfg_defaults
 
@@ -52,6 +54,8 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
     tile_expand = 512  # [pixels] How much we should expand the tile on each side [cf. overlap] before we send it to the model [Note: Must be < tile_size]
     patch_size = tile_size + 2 * tile_expand  # Size of the jpg sub-images saved to file
 
+    main_class_0_blankout_min_size = 5  # [m^2] The minimum size of a "0" entry that should be blanked out
+
     # Define a new print function to allow such calls to be logged
     def _logprint(s):
         if log_file:
@@ -71,6 +75,12 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
 
         # Filter out all entries where "trainable" is not TRUE
         gdf = gdf[gdf['trainable'] == 'TRUE']
+
+        # Extract the larger polygons having column_main_class == "0" [used later for ignoring whole image patches]
+        # Note: "0" hardcoded for now
+        mask = gdf[gdf[column_main_class] == "0"]  # Create a "mask" of polygons where column_main_class is "0"
+        mask['area'] = mask.to_crs('EPSG:32631').geometry.area  # Calculate area in a UTM zone projection
+        mask_ignore = mask[mask['area'] > main_class_0_blankout_min_size]  # Keep only the larger polygons
 
         # Find which main classes and sub-task classes occur in our dataset
         all_main_class_labels = sorted(list(set(gdf[column_main_class])))
@@ -179,14 +189,14 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                 pad_width = ((0, 0), (max(-row_off, 0), max(row_off + height - src.height, 0)), (max(-col_off, 0), max(col_off + width - src.width, 0)))
                 data_padded = np.pad(data, pad_width, 'constant', constant_values=pad_value)
 
-                return data_padded
+                return data_padded, src.window_bounds(window)
 
             # Loop through every tile
             for i_r in range(0, n_r):
                 print(f' Doing tile row {i_r}/{n_r-2}')
                 for i_c in range(0, n_c):
                     # Read the red, green and blue channels, expand (and possibly pad) them creating spatial overlap
-                    padded_data = read_with_padding(src, bands=(channel_map['red'], channel_map['green'], channel_map['blue']), col_off=i_c*tile_w_raw-tile_expand_raw_x, row_off=i_r*tile_h_raw-tile_expand_raw_y, width=patch_w_raw, height=patch_h_raw)
+                    padded_data, patch_bounds = read_with_padding(src, bands=(channel_map['red'], channel_map['green'], channel_map['blue']), col_off=i_c*tile_w_raw-tile_expand_raw_x, row_off=i_r*tile_h_raw-tile_expand_raw_y, width=patch_w_raw, height=patch_h_raw)
 
                     if src.count > 3:
                         no_value_mask = padded_data[-1, ...] == 0
@@ -195,6 +205,15 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                             continue
                         padded_data[:3, no_value_mask] = 0  # Set RGB to 0 where alpha is 0 ...
                         padded_data = padded_data[:3, ...]  # ... and then remove the alpha channel
+
+                    # Check if the current tile is intersecting with larger polygons having column_main_class == "0"
+                    if annotations_provided:
+                        mask_ignore_current_image = mask_ignore[mask_ignore['filename'] == fn]
+                        mask_ignore_current_image.geometry = mask_ignore_current_image.geometry.to_crs(src.crs)
+                        intersects = mask_ignore_current_image.geometry.intersects(box(*patch_bounds))
+                        if intersects.any():
+                            _logprint(f' Skipping sub-image intersecting an ignore mask {fn} | ({i_r}_{i_c})')
+                            continue
 
                     # Re-sample data to target sampling rate
                     img_crop = cv2.resize(np.transpose(padded_data, (1, 2, 0)), (patch_size, patch_size), interpolation=cv2.INTER_LINEAR)
@@ -229,7 +248,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
             fn = d.filename
 
             if fn not in fn_to_list_of_fn_patches:
-                _logprint(f'WARNING: {fn} not in fn_to_list_of_fn_patches; likely not a file in suitable format.')
+                _logprint(f'WARNING: {fn} not in fn_to_list_of_fn_patches; likely not a file in suitable format or contains masked pixels.')
                 continue
 
             target_crs = fn_to_crs[fn]  # The crs of the image patch
@@ -245,8 +264,15 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                 c0 = np.min(pixel_coords[1])
                 c1 = np.max(pixel_coords[1])
 
-                # Skip boxes not fully inside the image patch
-                if r0 < 0 or r1 >= patch_size or c0 < 0 or c1 >= patch_size:
+                # Skip boxes that are less than 10% inside the image patch
+                x_min = np.maximum(c0, 0)
+                y_min = np.maximum(r0, 0)
+                x_max = np.minimum(c1, patch_size)
+                y_max = np.minimum(r1, patch_size)
+                if (x_min >= x_max) | (y_min >= y_max):  # If no intersection at all
+                    continue
+                intersection_rate = (x_max - x_min) * (y_max - y_min) / ((c1 - c0) * (r1 - r0))
+                if intersection_rate < 0.1:
                     continue
 
                 # Put information into a coco annotation element
