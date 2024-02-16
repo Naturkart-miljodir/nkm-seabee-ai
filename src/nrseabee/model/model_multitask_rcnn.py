@@ -148,7 +148,9 @@ class MyMultitaskRoIHeads(RoIHeads):
                 all_pred_subtask_scores_combined = torch.cat(all_pred_subtask_scores, 1)
                 boxes, scores, labels, sub_labels = self.postprocess_detections(class_logits, box_regression, proposals, image_shapes, all_pred_subtask_scores_combined)
             else:
-                boxes, scores, labels = super().postprocess_detections(class_logits, box_regression, proposals, image_shapes)
+                dummy_pred_subtask_scores = torch.zeros((class_logits.shape[0], 1), device=class_logits.device)
+                boxes, scores, labels, _ = self.postprocess_detections(class_logits, box_regression, proposals, image_shapes, dummy_pred_subtask_scores)
+
             num_images = len(boxes)
             for i in range(num_images):
                 tmp = {
@@ -373,5 +375,40 @@ def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_tas
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
     old_head = model.roi_heads
     model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent)
+    return model
+
+def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, use_batched_nms=False):
+    # Create a model with the extended, multi-task-handling RoiHeads
+    from torchvision.models.detection import FasterRCNN
+    from torchvision.models.detection.backbone_utils import resnet_fpn_backbone
+    from torchvision.models.resnet import ResNet101_Weights, ResNet50_Weights
+
+    # Try to do the same as in torchvision.models.detection.fasterrcnn_resnet50_fpn_v2, except for the final loading of the weights
+
+    backbone = torchvision.models.resnet.resnet101(weights=ResNet101_Weights.DEFAULT)
+    backbone = torchvision.models.detection.backbone_utils._resnet_fpn_extractor(backbone, 5, norm_layer=nn.BatchNorm2d)
+
+    rpn_anchor_generator = torchvision.models.detection.faster_rcnn._default_anchorgen()
+    rpn_head = torchvision.models.detection.rpn.RPNHead(backbone.out_channels, rpn_anchor_generator.num_anchors_per_location()[0], conv_depth=2)
+    box_head = torchvision.models.detection.faster_rcnn.FastRCNNConvFCHead(
+        (backbone.out_channels, 7, 7), [256, 256, 256, 256], [1024], norm_layer=nn.BatchNorm2d
+    )
+    model = FasterRCNN(
+        backbone,
+        num_classes=n_classes+1,
+        rpn_anchor_generator=rpn_anchor_generator,
+        rpn_head=rpn_head,
+        box_head=box_head,
+        min_size=min_size,
+        max_size=max_size
+    )
+
+    # if weights is not None:
+    #     model.load_state_dict(weights.get_state_dict(progress=progress))
+
+    # model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
+    old_head = model.roi_heads
+    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent)
+
     return model
 

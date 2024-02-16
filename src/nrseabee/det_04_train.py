@@ -18,7 +18,7 @@ from nrseabee.utils.util_io import save_model, export_model, load_model
 import shutil
 from torch.utils.tensorboard import SummaryWriter
 import os
-from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask
+from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask, create_fasterrcnn_resnet101_fpn_multitask
 import cv2
 from nrseabee.utils.util_det_train import train_one_epoch, train_one_epoch_with_warmup
 from nrseabee.utils.util_det_eval import evaluate_one_epoch
@@ -82,23 +82,23 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     _logprint(f'Started: {datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}\n')
 
     # %% AUG
-    inital_crop_pad = 256  # Extra samples for each dimension in the initial-step cropping [used to avoid rotation and scaling border]
+    inital_crop_pad = 320  # Extra samples for each dimension in the initial-step cropping [used to avoid rotation and scaling border]
     aug_train = A.Compose([
         A.RandomCrop(height=cfg.TRAIN.SIZE[0]+inital_crop_pad, width=cfg.TRAIN.SIZE[1]+inital_crop_pad),
-        A.ShiftScaleRotate(shift_limit=0, scale_limit=0.1, rotate_limit=25, border_mode=cv2.BORDER_CONSTANT, value=0, p=0.2),
+        A.ShiftScaleRotate(shift_limit=0, scale_limit=0.1, rotate_limit=20, border_mode=cv2.BORDER_CONSTANT, value=0, p=0.5),
         A.CenterCrop(height=cfg.TRAIN.SIZE[0], width=cfg.TRAIN.SIZE[1]),
         # .. then the usual suspects ..
         A.HorizontalFlip(p=0.5),
         A.VerticalFlip(p=0.5),
-        A.RandomBrightnessContrast(0.3, 0.3, brightness_by_max=False, p=0.8),
-        A.HueSaturationValue(),
+        A.RandomBrightnessContrast(0.3, 0.3, brightness_by_max=True, p=0.8),
+        A.HueSaturationValue(hue_shift_limit=10),
         # .. and then some ..
-        A.GaussianBlur(blur_limit=(1, 5), p=0.15),
-        A.GaussNoise(var_limit=(0, 25), p=0.1),
-    ], bbox_params={'format': 'pascal_voc', 'min_visibility': 0.1, 'label_fields': ['labels']})
+        A.GaussianBlur(blur_limit=(1, 7), p=0.2),
+        A.GaussNoise(var_limit=(0, 25), p=0.15),
+    ], bbox_params={'format': 'pascal_voc', 'min_visibility': 0.4, 'label_fields': ['labels']})
     aug_val = A.Compose([
         A.RandomCrop(height=cfg.TRAIN.SIZE[0], width=cfg.TRAIN.SIZE[1]),
-    ], bbox_params={'format': 'pascal_voc', 'min_visibility': 0.1, 'label_fields': ['labels']})
+    ], bbox_params={'format': 'pascal_voc', 'min_visibility': 0.4, 'label_fields': ['labels']})
 
     # Parse the CLASSES_SUBTASKS strings and place in a dict, for e.g. comparison with that found in the input multitask coco file
     class_subtask_names = [subtask_str.split(':')[0] for subtask_str in cfg.DATASET.CLASSES_SUBTASKS]
@@ -106,7 +106,10 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
 
     # Create a model with the extended, multi-task-handling RoiHeads
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
-    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
+    if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
+        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
+    else:
+        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
 
     if cfg.INITIAL_MODEL and not cfg.INITIAL_MODEL.lower() == 'none':
         state_dict, meta, model_cfg = load_model(cfg.INITIAL_MODEL)
@@ -141,6 +144,22 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             val_set = MultitaskDetDataset(cfg, aug=aug_val, cache=False, mode='val', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
 
     _logprint(f' len(train_set)={len(train_set)}, len(val_set)={len(val_set)}')
+
+    # Write to file n examples of the training data, showcasing the augmentations
+    N_AUG_TO_FILE = 0
+    if N_AUG_TO_FILE > 0:
+        from PIL import Image, ImageDraw
+        dpath_output_aug = dpath_output / 'aug_examples'
+        dpath_output_aug.mkdir(exist_ok=True, parents=True)
+        shuffled_indices = random.sample(range(len(train_set)), N_AUG_TO_FILE)
+        for ii in range(N_AUG_TO_FILE):
+            img, anns = train_set[shuffled_indices[ii]]
+            img_pil = Image.fromarray((img.permute(1, 2, 0).numpy() * 255).astype(np.uint8))
+            draw = ImageDraw.Draw(img_pil)
+            for bb in anns['boxes']:
+                bb = bb.numpy()
+                draw.rectangle([(bb[0], bb[1]), (bb[2], bb[3])], outline="red", width=2)
+            img_pil.save(str(dpath_output_aug / f'aug_train_example_{ii}.jpg'))
 
     train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn, shuffle=True, pin_memory=True)
     val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn)
@@ -182,14 +201,14 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     _logprint(f'Logging using tensorbard [log_dir={dpath_output}]')
 
     # %% TRAIN
-    best_AP = -1
+    best_AP50 = -1
     for epoch in range(cfg.TRAIN.MAX_EPOCH):
         _logprint(f'Starting epoch {epoch} / {cfg.TRAIN.MAX_EPOCH} .. [n_iterations={len(train_loader)}]')
         if lr_name.startswith("cyclic"): # or opt_name.lower() == "adamw":
             train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
         else:
             if isinstance(scheduler, torch.optim.lr_scheduler.StepLR):
-                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+                train_one_epoch_with_warmup(|, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             else:
                 train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             scheduler.step()
@@ -206,11 +225,11 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
                 writer.add_scalar(f'n_{class_subtask_names[ii]}', n_subs_correct[ii]+n_subs_incorrect[ii], epoch)
                 writer.add_scalar(f'n_ignore_{class_subtask_names[ii]}', n_subs_ignore[ii], epoch)
 
-            if eval.stats[0] > best_AP:
+            if eval.stats[1] > best_AP50:  # Uses AP50 as exact placing is less important for our case
                 # TODO: Replace singly best AP on val set with a somehow smoothed variant
                 save_model(dpath_output / 'model_best.zip', model.state_dict(), dict(), cfg)
-                _logprint(f'Best model (lowest AP on validation set) updated @epoch-{epoch}: ' + str(dpath_output) + '/model_best.zip')
-                best_AP = eval.stats[0]
+                _logprint(f'Best model (lowest AP50 on validation set) updated @epoch-{epoch}: ' + str(dpath_output) + '/model_best.zip')
+                best_AP50 = eval.stats[1]
 
         if epoch % cfg.TRAIN.SAVE_FREQ == 0:
             save_model(dpath_output / f'model_epoch_{epoch}.zip', model.state_dict(), dict(), cfg)
@@ -220,7 +239,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
         save_model(dpath_output / 'model_current.zip', model.state_dict(), dict(), cfg)
         _logprint('saved:' + str(dpath_output) + '/model_current.zip')
 
-    if best_AP >= 0:
+    if best_AP50 >= 0:
         return dpath_output / 'model_best.zip'
     else:
         # If validation set not provided, return the end-of-training model

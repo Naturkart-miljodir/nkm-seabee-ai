@@ -75,6 +75,7 @@ _C.TRAIN.LR_SCHEDULER = "StepLR"  # "cyclic", "lambda", "multi","steplr", "cosin
 _C.TRAIN.SAVE_FREQ = 10  # [epoch] Save every n-th epoch
 _C.TRAIN.LOSS_SCALINGS_DICT = ['loss_objectness::::10']  # E.g. ['loss_objectness::::10'] will scale the loss_objectness by a factor of 10
 _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to None to disable
+_C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
 
 # %% VAL
 _C.VAL = CN()

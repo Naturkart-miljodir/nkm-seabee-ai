@@ -9,7 +9,7 @@ from yacs.config import CfgNode as CN
 from nrseabee.det_defaults import get_cfg_defaults
 from nrseabee.utils import util_io
 
-from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask
+from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask, create_fasterrcnn_resnet101_fpn_multitask
 import time
 import json
 import cv2
@@ -56,7 +56,10 @@ def test_model(fpath_model, dpath_result, idict, cfg):
 
     # %% MODEL
     # Create a model with the extended, multi-task-handling RoiHeads ..
-    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+    if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
+        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+    else:
+        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
     # .. and then load (copy) its state from that already loaded from file
     model.load_state_dict(state_dict)
     model.to(device)
@@ -230,6 +233,17 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     eval_single_class.summarize()
     results_string += f'SINGLECLASS | Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = {eval_single_class.stats[0]}\n'
     results_string += f'SINGLECLASS | Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = {eval_single_class.stats[1]}\n'
+    # Store a plot of the precision-recall curve in this single-class case
+    precisions = eval_single_class.eval['precision']  # [TxRxKxAxM] (T:IOU thresholds, R:recall thresholds, K:categories, A:area range, M:max detections)
+    precision = precisions[0, :, 0, 0, -1]  # iou 50, :, category 0, area all, max det -1
+    import matplotlib.pyplot as plt
+    plt.plot(precision, eval_single_class.params.recThrs)
+    plt.grid(True)
+    plt.xlabel('Precision')
+    plt.ylabel('Recall')
+    plt.title('SINGLECLASS precision-recall curve')
+    fn_plot = dpath_result / 'singleclass_iou50_precision_recall_curve.png'
+    plt.savefig(fn_plot)
 
     fn_results_string = dpath_result / 'summary_test_eval_results.txt'
     with open(fn_results_string, "w") as text_file:
@@ -272,4 +286,3 @@ def cli(input, output, config, model_id):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
-
