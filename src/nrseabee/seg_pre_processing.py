@@ -1,14 +1,15 @@
 import os
+from pathlib import Path
+import shutil
 import rasterio
 import rasterio.features as features
 import click
-from pathlib import Path
 import numpy as np
 import geopandas as gpd
 from yacs.config import CfgNode as CN
-import shutil
 
 from nrseabee.seg_defaults import get_cfg_defaults
+
 
 def save_memmap(data, file_path, dtype):
     f = np.memmap(file_path, dtype=dtype, mode='w+', shape=data.shape)
@@ -35,7 +36,7 @@ def create_area_mask(subareas, id, image_meta):
     bbox = geom_area[0][0].bounds
     xmin, ymin, xmax, ymax = bbox
     res = image_meta["transform"][0]
-    w = int(np.round((xmax - xmin) / res)) 
+    w = int(np.round((xmax - xmin) / res))
     h = int(np.round((ymax - ymin) / res))
     transform_mask = rasterio.transform.from_bounds(xmin, ymin, xmax, ymax, w, h)
     area_mask = features.rasterize(geom_area, out_shape=(h, w), fill=0,
@@ -56,9 +57,9 @@ def create_area_mask(subareas, id, image_meta):
 
 
 def create_annotation_meta(annotations_sets, dataset):
-    '''
+    """
     Create annotation meta data from multiple annotation sets
-    '''
+    """
     code_polys = []
     class_polys = []
 
@@ -81,15 +82,22 @@ def create_annotation_meta(annotations_sets, dataset):
 
     return anno_meta
 
-def create_annotation_mask(annotations, dataset, ignore_index, code_attr, class_attr, area_meta, anno_meta):
 
-    geom_anno = [(shapes.geometry, int(shapes.__getattribute__(code_attr)))
-                 for shapes in annotations.itertuples()]
-    mask = features.rasterize(geom_anno, 
-                              out_shape=(area_meta["height"], area_meta["width"]),
-                              fill=ignore_index,
-                              transform=area_meta["transform"],
-                              all_touched=False, dtype=None).copy()
+def create_annotation_mask(
+    annotations, ignore_index, code_attr, area_meta, anno_meta
+):
+    geom_anno = [
+        (shapes.geometry, int(getattr(shapes, code_attr)))
+        for shapes in annotations.itertuples()
+    ]
+    mask = features.rasterize(
+        geom_anno,
+        out_shape=(area_meta["height"], area_meta["width"]),
+        fill=ignore_index,
+        transform=area_meta["transform"],
+        all_touched=False,
+        dtype=None,
+    ).copy()
 
     for i, code in enumerate(anno_meta["codes"]):
         mask[mask == code] = i
@@ -119,10 +127,9 @@ def get_image_meta(dataset):
                     "nodata": nodata}
         resolutions.append(image_meta["profile"]["transform"][0])
     resolutions = np.array(resolutions)
-   
+
     assert (resolutions.max() - resolutions.min() < 1e-5), \
            f"Resolutions of images in dataset are {resolutions}, and not equal"
- 
     return image_meta
 
 
@@ -161,14 +168,15 @@ def pre_process(idict, cfg):
     if "annotations" in dataset.keys():
         odict = pre_process_annotation(idict, cfg)
     elif "datasets" in dataset.keys() and len(dataset.datasets) > 1:
-        assert "annotations" in dataset.datasets[list(dataset.datasets.keys())[0]].keys(), \
-                "No annotations found in multiple dataset configuration. Please provide annotations for each"
+        assert (
+            "annotations" in dataset.datasets[list(dataset.datasets.keys())[0]].keys()
+        ), "No annotations found in multiple dataset configuration. Please provide annotations for each"
         odict = pre_process_annotation(idict, cfg)
     else:
         odict = pre_process_no_annotation(idict, cfg)
 
     if int(odict["dataset"]["n_bands"]) == 5:
-        odict["dataset"]["bands"] = [3,4,5,2,1]
+        odict["dataset"]["bands"] = [3, 4, 5, 2, 1]
     else:
         odict["dataset"]["bands"] = [i for i in range(1,odict["dataset"]["n_bands"]+1)]
 
@@ -186,7 +194,7 @@ def pre_process_annotation(idict, cfg):
     output_anno_path = output_dataset / "annotations" / dataset_cfg.class_attr
     Path.mkdir(output_anno_path, parents=True, exist_ok=True)
 
-    datasets = dataset_cfg.get("datasets",None)
+    datasets = dataset_cfg.get("datasets", None)
     if datasets is None:
         datasets = CN(init_dict={dataset_cfg.name: dataset_cfg})
 
@@ -207,7 +215,9 @@ def pre_process_annotation(idict, cfg):
     for (dataset_name, dataset), annotations in zip(datasets.items(), annotations_sets):
         image_meta = get_image_meta(dataset)
         profile = image_meta["profile"]
-        dataset["nodata"] = dataset.get("nodata", image_meta["nodata"]) #TODO remove? or make it write to parent dataset yml
+        dataset["nodata"] = dataset.get(
+            "nodata", image_meta["nodata"]
+        )  # TODO remove? or make it write to parent dataset yml
 
         main_path = dataset.root
         gpkg_file = Path(main_path) / dataset.annotations
@@ -216,71 +226,73 @@ def pre_process_annotation(idict, cfg):
         subareas_indices = subareas["id"].unique()
 
         for id_subarea in subareas_indices:
-            area_mask, area_meta = create_area_mask(
-                subareas, 
-                id_subarea, 
-                image_meta
-            )
+            area_mask, area_meta = create_area_mask(subareas, id_subarea, image_meta)
             anno_mask = create_annotation_mask(
                 annotations,
-                dataset,
                 cfg.DATASET.IGNORE_INDEX,
                 dataset_cfg.code_attr,
-                dataset_cfg.class_attr,
                 area_meta,
-                anno_meta
+                anno_meta,
             )
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
                 continue
 
-            img_subarea = extract_image_subarea(dataset, 
-                                                area_meta, 
-                                                image_meta["n_bands"])
+            img_subarea = extract_image_subarea(
+                dataset, area_meta, image_meta["n_bands"]
+            )
             nodata_value = idict["dataset"].get("nodata")
 
             anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
                 continue
 
-            valid_subareas.append((dataset_name,id_subarea))
+            valid_subareas.append((dataset_name, id_subarea))
 
             # Output images
-            profile.update(compress="lzw", 
-                        count=img_subarea.shape[0],
-                        height=area_meta["height"],
-                        width=area_meta["width"],
-                        crs=image_meta["crs"],
-                        transform=area_meta["transform"],
-                        nodata=nodata_value,
-                        dtype=img_subarea.dtype)
+            profile.update(
+                compress="lzw",
+                count=img_subarea.shape[0],
+                height=area_meta["height"],
+                width=area_meta["width"],
+                crs=image_meta["crs"],
+                transform=area_meta["transform"],
+                nodata=nodata_value,
+                dtype=img_subarea.dtype,
+            )
 
-            output_img_name = Path.joinpath(output_image_path, f"{dataset_name}_subarea_" +
-                                            str(id_subarea) + ".tif")
-            with rasterio.open(output_img_name, 'w', **profile) as dst:
+            output_img_name = Path.joinpath(
+                output_image_path, f"{dataset_name}_subarea_{id_subarea}.tif"
+            )
+            with rasterio.open(output_img_name, "w", **profile) as dst:
                 dst.write(img_subarea)
 
-            output_mmap_name = Path.joinpath(output_image_path, f"{dataset_name}_subarea_" +
-                                            str(id_subarea) + ".dat")
+            output_mmap_name = Path.joinpath(
+                output_image_path, f"{dataset_name}_subarea_{id_subarea}.dat"
+            )
             save_memmap(img_subarea, output_mmap_name, img_subarea.dtype)
 
-            profile.update(count=1, 
-                        nodata=cfg.DATASET.IGNORE_INDEX, 
-                        dtype=anno_mask.dtype)
+            profile.update(
+                count=1, nodata=cfg.DATASET.IGNORE_INDEX, dtype=anno_mask.dtype
+            )
 
-            output_anno_name = Path.joinpath(output_anno_path, f"{dataset_name}_subarea_" +
-                                            str(id_subarea) + ".tif")
+            output_anno_name = Path.joinpath(
+                output_anno_path, f"{dataset_name}_subarea_{id_subarea}.tif"
+            )
             with rasterio.open(output_anno_name, "w", **profile) as dst:
                 dst.write(np.expand_dims(anno_mask, 0))
 
-            output_anno_mmap_name = Path.joinpath(output_anno_path, f"{dataset_name}_subarea_" +
-                                            str(id_subarea) + ".dat")
+            output_anno_mmap_name = Path.joinpath(
+                output_anno_path, f"{dataset_name}_subarea_{id_subarea}.dat"
+            )
             save_memmap(anno_mask, output_anno_mmap_name, anno_mask.dtype)
 
     test_areas_str = []
     val_areas_str = []
     for dataset_name, dataset in datasets.items():
-        test_areas_str += [f"{dataset_name}_area_" + str(id) for id in dataset.test_areas]
-        val_areas_str += [f"{dataset_name}_area_" + str(id) for id in dataset.val_areas]
+        test_areas_str += [
+            f"{dataset_name}_area_{id}" for id in dataset.test_areas
+        ]
+        val_areas_str += [f"{dataset_name}_area_{id}" for id in dataset.val_areas]
 
     odict = initalize_odict(idict, output_dataset)
     odict.dataset.test_areas = test_areas_str
@@ -291,19 +303,32 @@ def pre_process_annotation(idict, cfg):
     images = {}
     for dataset_name, id_subarea in valid_subareas:
         subarea = f"{dataset_name}_area_" + str(id_subarea)
-        img_path = str(Path.joinpath(output_image_path, f"{dataset_name}_subarea_" +
-                       str(id_subarea) + ".tif"))
-        anno_path = str(Path.joinpath(output_anno_path, f"{dataset_name}_subarea_" +
-                        str(id_subarea) + ".tif"))
-        mmap_path = str(Path.joinpath(output_image_path, f"{dataset_name}_subarea_" +
-                                      str(id_subarea) + ".dat"))
-        mmap_anno_path = str(Path.joinpath(output_anno_path, f"{dataset_name}_subarea_" +
-                                           str(id_subarea) + ".dat"))
-        images[subarea] = {"image_path": img_path,
-                           "annotation_path": anno_path,
-                           "mmap_path": mmap_path,
-                           "mmap_annotation_path": mmap_anno_path,
-                           }
+        img_path = str(
+            Path.joinpath(
+                output_image_path, f"{dataset_name}_subarea_{id_subarea}.tif"
+            )
+        )
+        anno_path = str(
+            Path.joinpath(
+                output_anno_path, f"{dataset_name}_subarea_{id_subarea}.tif"
+            )
+        )
+        mmap_path = str(
+            Path.joinpath(
+                output_image_path, f"{dataset_name}_subarea_{id_subarea}.dat"
+            )
+        )
+        mmap_anno_path = str(
+            Path.joinpath(
+                output_anno_path, f"{dataset_name}_subarea_{id_subarea}.dat"
+            )
+        )
+        images[subarea] = {
+            "image_path": img_path,
+            "annotation_path": anno_path,
+            "mmap_path": mmap_path,
+            "mmap_annotation_path": mmap_anno_path,
+        }
 
     odict["dataset"]["images"] = CN(init_dict=images)
     odict["dataset"]["n_bands"] = image_meta["n_bands"]
@@ -334,7 +359,7 @@ def pre_process_no_annotation(idict, cfg):
         # profile.update({'nodata': nodata})
         # with rasterio.open(out_img_fn, "w", **profile) as dst:
         #     dst.write(img)
-        
+
         shutil.copy(img_path, out_img_fn)
         out_images[img_i] = {"image_path": str(out_img_fn)}
 
