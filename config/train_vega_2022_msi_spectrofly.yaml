@@ -1,8 +1,8 @@
 mode: train
 task: segmentation
 model:
-    id: black_sabbath_1
-    network: ddcm  
+    id: iron_maiden_2
+    network: unet  
     # pretrained: my_pretrain_id
 dataset:
     name: 2022_vega_msi_spectrofly
@@ -14,9 +14,9 @@ dataset:
             image_path: MSI_SpectroFly/vega_south/KelpMap_S_20220818_NIRRERGB_comp.tif
         image_2:
             image_path: MSI_SpectroFly/vega_north/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
-    annotations: Kelpmap_Annotation.gpkg
+    annotations: Kelpmap_Annotation_Add_DEEP.gpkg
     test_areas: [3, 11]
     val_areas: [2]
-    class_attr: lev1_name
-    code_attr: lev1_code
+    class_attr: lev3_name
+    code_attr: lev3_code
     area_attr: subareas
