@@ -12,7 +12,8 @@ from datetime import datetime
 
 def georeference_output(dpath_result, idict, cfg):
 
-    fn_input = dpath_result / "mscoco_pred_MULTITASK.json"  # Note: Fixed coco input filename
+    fn_input = dpath_result / "mscoco_pred.json"  # Note: Fixed coco input filename
+    # fn_input = dpath_result / "mscoco_pred_MULTITASK.json"  # Note: Fixed coco input filename
 
     images_pth = Path(idict.dataset.root) / "images"
 

@@ -73,7 +73,7 @@ _C.TRAIN.STEPS = 40  # [epochs] For use in StepLR scheduler
 _C.TRAIN.SKIP_EMPTY = False  # Skip images without annotation
 _C.TRAIN.LR_SCHEDULER = "StepLR"  # "cyclic", "lambda", "multi","steplr", "cosine"
 _C.TRAIN.SAVE_FREQ = 10  # [epoch] Save every n-th epoch
-_C.TRAIN.LOSS_SCALINGS_DICT = ['loss_objectness::::10']  # E.g. ['loss_objectness::::10'] will scale the loss_objectness by a factor of 10
+_C.TRAIN.LOSS_SCALINGS_DICT = None  # E.g. ['loss_objectness::::10'] will scale the loss_objectness by a factor of 10
 _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to None to disable
 _C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
 

@@ -208,7 +208,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
         else:
             if isinstance(scheduler, torch.optim.lr_scheduler.StepLR):
-                train_one_epoch_with_warmup(|, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             else:
                 train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             scheduler.step()
