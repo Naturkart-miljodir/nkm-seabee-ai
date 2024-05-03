@@ -74,7 +74,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         gdf['geometry'] = gdf['geom'].apply(wkb.loads)
 
         # Filter out all entries where "trainable" is not TRUE
-        gdf = gdf[gdf['trainable'] == 'TRUE']
+        gdf = gdf[gdf['trainable'].str.upper() == 'TRUE']
 
         # Extract the larger polygons having column_main_class == "0" [used later for ignoring whole image patches]
         # Note: "0" hardcoded for now
