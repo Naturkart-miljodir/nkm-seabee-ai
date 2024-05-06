@@ -2,6 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 import itertools
+import pandas as pd
 
 import click
 import numpy as np
@@ -161,6 +162,12 @@ def test_model(dpath_model, dpath_result, idict, cfg):
                                              cmap=cmap)
     plt.savefig(dpath_result / "confusion_matrix.png")
 
+    y_true = pd.Series(gt_list, name="Actual")
+    y_pred = pd.Series(pred_list, name="Predicted")
+    df_confusion = pd.crosstab(y_true, y_pred)
+    df_confusion.to_csv(dpath_result / "confusion_matrix.csv")
+    df_confusion.to_html(dpath_result / "confusion_matrix.html")
+
     norm_cm = cm / cm.sum(axis=1, keepdims=True)
     cm_disp = ConfusionMatrixDisplay(confusion_matrix=norm_cm,
                                     display_labels=meta["classes"]).\
@@ -169,6 +176,10 @@ def test_model(dpath_model, dpath_result, idict, cfg):
                                             cmap=cmap)
     plt.savefig(dpath_result / "norm_confusion_matrix.png")
     
+    df_norm_confusion = pd.crosstab(y_true, y_pred, normalize="index")
+    df_norm_confusion.to_csv(dpath_result / "norm_confusion_matrix.csv")
+    df_norm_confusion.to_html(dpath_result / "norm_confusion_matrix.html")
+
     accs, ious, pA, mA, mIU, fIU = compute_seg_scores(
         n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 
