@@ -1,0 +1,32 @@
+mode: train
+task: segmentation
+model:
+    id: shadey_james_comey
+    network: unet
+dataset:
+    class_attr: lev3_name
+    code_attr: lev3_code
+    area_attr: subareas
+    datasets:
+      2022_runde_msi_spectrofly:
+        nodata: 0     
+        root: /nr/samba/jodata9/pro/seabee/data/2022_niva_runde/
+        images:
+            # bands: [0,1,2] #not supported yet
+            image_1:
+                image_path: MSI_SpectroFly/Reflectance_Maps/20220831_Remoy_0822_MS_120m_v2_transparent_reflectance_NIRRERGB.tif
+        annotations: 2022-08-31_Remoy_Annotation.gpkg
+        test_areas: [4]
+        val_areas: [5]
+      2022_vega_msi_spectrofly:
+        # nodata: 0
+        root: /nr/samba/jodata9/pro/seabee/data/2022_niva_vega/
+        images:
+            # bands: [0,1,2] #not supported yet
+            image_1:
+                image_path: MSI_SpectroFly/vega_south/KelpMap_S_20220818_NIRRERGB_comp.tif
+            image_2:
+                image_path: MSI_SpectroFly/vega_north/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
+        annotations: Kelpmap_Annotation.gpkg
+        test_areas: [3, 11]
+        val_areas: [2]
