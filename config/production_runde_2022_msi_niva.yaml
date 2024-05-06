@@ -1,11 +1,11 @@
 mode: production
 task: segmentation
 model:
-    id: tiny_elephant
+    id: shadey_james_comey
     network: unet
     # pretrained: my_pretrain_id
 dataset:
-    name: 2022_niva_runde_msi
+    name: 2022_runde_msi_niva
     root: /nr/samba/jodata9/pro/seabee/data/2022_niva_runde/
     nodata: 0
     # bands: [0,1,2] #not supported yet

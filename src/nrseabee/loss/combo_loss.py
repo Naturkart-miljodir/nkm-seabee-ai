@@ -60,14 +60,18 @@ class DiceLoss:
         return x.argmax(dim=self.axis)
 
 class ComboLoss(nn.Module):
-    def __init__(self, weight=None, size_average=True, ce_ratio=0.5, alpha=0.5, ignore_index=None):
+    def __init__(self, weight=None, size_average=True, 
+                 ce_ratio=0.5, alpha=0.5, label_smoothing = 0.0,
+                 ignore_index=None):
         super(ComboLoss, self).__init__()
 
         self.ignore_index = ignore_index
         self.ce_ratio = ce_ratio #weighted contribution of modified CE loss compared to Dice loss
         self.alpha = alpha # < 0.5 penalises FP more, > 0.5 penalises FN more
         self.dice_loss = DiceLoss(reduction="mean")
-        self.ce_loss = nn.CrossEntropyLoss(ignore_index=self.ignore_index)
+        self.ce_loss = nn.CrossEntropyLoss(ignore_index=self.ignore_index,
+                                           label_smoothing=label_smoothing,
+                                           )
 
     def forward(self, inputs, targets, smooth=1,  eps=1e-9):
         

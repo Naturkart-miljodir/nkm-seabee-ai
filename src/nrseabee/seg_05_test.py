@@ -147,12 +147,28 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         gt_list += [meta["classes"][cl] for cl in gt[gt != 255]]
         pred_list += [meta["classes"][cl] for cl in pred[gt != 255]]
 
-    cm = confusion_matrix(gt_list, pred_list, labels=meta["classes"])
     cl_report = classification_report(gt_list, pred_list, 
                                       labels=meta["classes"])
-    # cm_disp = ConfusionMatrixDisplay(confusion_matrix=cm,
-    #                                  display_labels=meta["classes"]).plot()
 
+    # Confusion matrix
+    cmap = plt.cm.get_cmap('Blues')
+    cm = confusion_matrix(gt_list, pred_list, labels=meta["classes"])
+    log_cm = np.log10(cm + 1)
+    cm_disp = ConfusionMatrixDisplay(confusion_matrix=log_cm,
+                                     display_labels=meta["classes"]).\
+                                        plot(include_values=False,
+                                             xticks_rotation="vertical", 
+                                             cmap=cmap)
+    plt.savefig(dpath_result / "confusion_matrix.png")
+
+    norm_cm = cm / cm.sum(axis=1, keepdims=True)
+    cm_disp = ConfusionMatrixDisplay(confusion_matrix=norm_cm,
+                                    display_labels=meta["classes"]).\
+                                    plot(include_values=True,
+                                            xticks_rotation="vertical", 
+                                            cmap=cmap)
+    plt.savefig(dpath_result / "norm_confusion_matrix.png")
+    
     accs, ious, pA, mA, mIU, fIU = compute_seg_scores(
         n_t_i_accum, n_tp_i_accum, n_union_i_accum)
 

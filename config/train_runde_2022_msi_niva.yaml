@@ -1,11 +1,11 @@
 mode: train
 task: segmentation
 model:
-    id: big_buffalo
-    network: ddcm
-    pretrained: my_pretrain_id
+    id: shadey_james_comey
+    network: unet
+    # pretrained: my_pretrain_id
 dataset:
-    name: 2022_niva_runde_msi
+    name: 2022_runde_msi_niva
     root: /nr/samba/jodata9/pro/seabee/data/2022_niva_runde/
     nodata: 0
     images:
@@ -15,7 +15,7 @@ dataset:
     annotations: 2022-08-31_Remoy_Annotation.gpkg
     test_areas: [4]
     val_areas: [5]
-    class_attr: lev2_name
-    code_attr: lev2_code
+    class_attr: lev1_name
+    code_attr: lev1_code
     area_attr: subareas
     
