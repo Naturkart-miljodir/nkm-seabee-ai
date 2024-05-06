@@ -225,6 +225,9 @@ def pre_process_annotation(idict, cfg):
         subareas = subareas.to_crs(image_meta["crs"])
         subareas_indices = subareas["id"].unique()
 
+        height = {key: None for key in subareas_indices}
+        width = {key: None for key in subareas_indices}
+
         for id_subarea in subareas_indices:
             area_mask, area_meta = create_area_mask(subareas, id_subarea, image_meta)
             anno_mask = create_annotation_mask(
@@ -245,6 +248,9 @@ def pre_process_annotation(idict, cfg):
             anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
                 continue
+
+            height[id_subarea] = area_meta["height"]
+            width[id_subarea] = area_meta["width"]
 
             valid_subareas.append((dataset_name, id_subarea))
 
@@ -303,16 +309,6 @@ def pre_process_annotation(idict, cfg):
     images = {}
     for dataset_name, id_subarea in valid_subareas:
         subarea = f"{dataset_name}_area_" + str(id_subarea)
-        img_path = str(
-            Path.joinpath(
-                output_image_path, f"{dataset_name}_subarea_{id_subarea}.tif"
-            )
-        )
-        anno_path = str(
-            Path.joinpath(
-                output_anno_path, f"{dataset_name}_subarea_{id_subarea}.tif"
-            )
-        )
         mmap_path = str(
             Path.joinpath(
                 output_image_path, f"{dataset_name}_subarea_{id_subarea}.dat"
@@ -324,10 +320,10 @@ def pre_process_annotation(idict, cfg):
             )
         )
         images[subarea] = {
-            "image_path": img_path,
-            "annotation_path": anno_path,
             "mmap_path": mmap_path,
             "mmap_annotation_path": mmap_anno_path,
+            "height": height[id_subarea],
+            "width": width[id_subarea],
         }
 
     odict["dataset"]["images"] = CN(init_dict=images)

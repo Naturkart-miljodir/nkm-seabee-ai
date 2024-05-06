@@ -274,6 +274,10 @@ def train_model(dpath_output, idict, cfg):
     test_img_areas = set(datasetinfo.test_areas)
     val_img_areas = set(datasetinfo.val_areas)
     train_img_areas = all_img_areas - test_img_areas - val_img_areas
+
+    # Make sure that the code runs if no validation areas are provided
+    if len(val_img_areas) == 0:
+        val_img_areas = train_img_areas
     
     train_set = TrainSegmDataset(
         datasetinfo,
