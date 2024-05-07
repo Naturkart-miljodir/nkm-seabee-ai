@@ -210,6 +210,9 @@ def pre_process_annotation(idict, cfg):
 
     # get annotation meta for all datasets
     anno_meta = create_annotation_meta(annotations_sets, dataset_cfg)
+    
+    height = {}
+    width = {}
 
     valid_subareas = []
     for (dataset_name, dataset), annotations in zip(datasets.items(), annotations_sets):
@@ -224,9 +227,6 @@ def pre_process_annotation(idict, cfg):
         subareas = gpd.read_file(gpkg_file, layer=dataset_cfg.area_attr)
         subareas = subareas.to_crs(image_meta["crs"])
         subareas_indices = subareas["id"].unique()
-
-        height = {key: None for key in subareas_indices}
-        width = {key: None for key in subareas_indices}
 
         for id_subarea in subareas_indices:
             area_mask, area_meta = create_area_mask(subareas, id_subarea, image_meta)
@@ -249,43 +249,44 @@ def pre_process_annotation(idict, cfg):
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
                 continue
 
-            height[id_subarea] = area_meta["height"]
-            width[id_subarea] = area_meta["width"]
+            subarea = f"{dataset_name}_area_" + str(id_subarea)
+            height[subarea] = area_meta["height"]
+            width[subarea] = area_meta["width"]
 
             valid_subareas.append((dataset_name, id_subarea))
 
             # Output images
-            profile.update(
-                compress="lzw",
-                count=img_subarea.shape[0],
-                height=area_meta["height"],
-                width=area_meta["width"],
-                crs=image_meta["crs"],
-                transform=area_meta["transform"],
-                nodata=nodata_value,
-                dtype=img_subarea.dtype,
-            )
+            # profile.update(
+            #     compress="lzw",
+            #     count=img_subarea.shape[0],
+            #     height=area_meta["height"],
+            #     width=area_meta["width"],
+            #     crs=image_meta["crs"],
+            #     transform=area_meta["transform"],
+            #     nodata=nodata_value,
+            #     dtype=img_subarea.dtype,
+            # )
 
-            output_img_name = Path.joinpath(
-                output_image_path, f"{dataset_name}_subarea_{id_subarea}.tif"
-            )
-            with rasterio.open(output_img_name, "w", **profile) as dst:
-                dst.write(img_subarea)
+            # output_img_name = Path.joinpath(
+            #     output_image_path, f"{dataset_name}_subarea_{id_subarea}.tif"
+            # )
+            # with rasterio.open(output_img_name, "w", **profile) as dst:
+            #     dst.write(img_subarea)
 
             output_mmap_name = Path.joinpath(
                 output_image_path, f"{dataset_name}_subarea_{id_subarea}.dat"
             )
             save_memmap(img_subarea, output_mmap_name, img_subarea.dtype)
 
-            profile.update(
-                count=1, nodata=cfg.DATASET.IGNORE_INDEX, dtype=anno_mask.dtype
-            )
+            # profile.update(
+            #     count=1, nodata=cfg.DATASET.IGNORE_INDEX, dtype=anno_mask.dtype
+            # )
 
-            output_anno_name = Path.joinpath(
-                output_anno_path, f"{dataset_name}_subarea_{id_subarea}.tif"
-            )
-            with rasterio.open(output_anno_name, "w", **profile) as dst:
-                dst.write(np.expand_dims(anno_mask, 0))
+            # output_anno_name = Path.joinpath(
+            #     output_anno_path, f"{dataset_name}_subarea_{id_subarea}.tif"
+            # )
+            # with rasterio.open(output_anno_name, "w", **profile) as dst:
+            #     dst.write(np.expand_dims(anno_mask, 0))
 
             output_anno_mmap_name = Path.joinpath(
                 output_anno_path, f"{dataset_name}_subarea_{id_subarea}.dat"
@@ -322,8 +323,8 @@ def pre_process_annotation(idict, cfg):
         images[subarea] = {
             "mmap_path": mmap_path,
             "mmap_annotation_path": mmap_anno_path,
-            "height": height[id_subarea],
-            "width": width[id_subarea],
+            "height": height[subarea],
+            "width": width[subarea],
         }
 
     odict["dataset"]["images"] = CN(init_dict=images)
