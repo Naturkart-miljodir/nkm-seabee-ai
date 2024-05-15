@@ -9,7 +9,7 @@ from yacs.config import CfgNode as CN
 from nrseabee.det_defaults import get_cfg_defaults
 from nrseabee.utils import util_io
 
-from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask
+from nrseabee.model.model_multitask_rcnn import create_fasterrcnn_resnet50_fpn_v2_multitask, create_fasterrcnn_resnet101_fpn_multitask
 import time
 import json
 import cv2
@@ -19,7 +19,7 @@ import copy
 from pycocotools.coco import COCO
 import numpy as np
 from pycocotools.cocoeval import COCOeval
-from nrseabee.utils.util_det_eval import get_accuracy_per_subtask
+from nrseabee.utils.util_det_eval import get_accuracy_per_subtask, get_confusion_matrix_for_main_task
 
 
 # %% MAIN
@@ -41,6 +41,11 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     # TODO: Consider alternative to copy-pasting these values to the config
     cfg.DATASET.CLASSES_SUBTASKS = model_cfg.DATASET.CLASSES_SUBTASKS
     cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK = model_cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK
+    if 'SUB_TASKS_MAIN_CLASS_DEPENDENT' in model_cfg.DATASET:
+        cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = model_cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT
+    else:
+        print(' WARNING: No SUB_TASKS_MAIN_CLASS_DEPENDENT found in model_cfg, so setting to default value of [False, False, False].')
+        cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT = [False, False, False]
     cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES = model_cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES
     cfg.DATASET.CLASSES = model_cfg.DATASET.CLASSES
 
@@ -51,7 +56,10 @@ def test_model(fpath_model, dpath_result, idict, cfg):
 
     # %% MODEL
     # Create a model with the extended, multi-task-handling RoiHeads ..
-    model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+    if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
+        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+    else:
+        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
     # .. and then load (copy) its state from that already loaded from file
     model.load_state_dict(state_dict)
     model.to(device)
@@ -200,6 +208,14 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(coco, coco_input_border_filtered, n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK)
     results_string += f'accuracy_per_subtask: {accuracy_per_subtask}, n_subs_correct: {n_subs_correct}, n_subs_incorrect: {n_subs_incorrect}, n_subs_ignore: {n_subs_ignore}\n'
 
+    # Get a confusion matrix for the main task, and store it as a comma-separated text file
+    conf_matrix_main_task = get_confusion_matrix_for_main_task(coco, coco_input_border_filtered, iou_threshold=0.5)
+    category_names = [cat['name'] for cat in coco['categories']]
+    fn_conf_matrix = dpath_result / 'confusion_matrix_main_task.csv'
+    np.savetxt(fn_conf_matrix, conf_matrix_main_task, delimiter=',', fmt='%d', header=','.join(category_names))  # Write the confusion matrix to a csv file, having the category names as column headers
+    print(f' Wrote {fn_conf_matrix}')
+    results_string += f'Accuracy main task: {np.sum(np.diag(conf_matrix_main_task)) / np.sum(conf_matrix_main_task)} (see separate file for confusion matrix)\n'
+
     # Now, ignore the different classes when running COCOEval; simply report on whether detecting the object or not
     for annotation in coco['annotations']:
         annotation['category_id'] = 1
@@ -217,12 +233,23 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     eval_single_class.summarize()
     results_string += f'SINGLECLASS | Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = {eval_single_class.stats[0]}\n'
     results_string += f'SINGLECLASS | Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = {eval_single_class.stats[1]}\n'
+    # Store a plot of the precision-recall curve in this single-class case
+    precisions = eval_single_class.eval['precision']  # [TxRxKxAxM] (T:IOU thresholds, R:recall thresholds, K:categories, A:area range, M:max detections)
+    precision = precisions[0, :, 0, 0, -1]  # iou 50, :, category 0, area all, max det -1
+    import matplotlib.pyplot as plt
+    plt.plot(precision, eval_single_class.params.recThrs)
+    plt.grid(True)
+    plt.xlabel('Precision')
+    plt.ylabel('Recall')
+    plt.title('SINGLECLASS precision-recall curve')
+    fn_plot = dpath_result / 'singleclass_iou50_precision_recall_curve.png'
+    plt.savefig(fn_plot)
 
     fn_results_string = dpath_result / 'summary_test_eval_results.txt'
     with open(fn_results_string, "w") as text_file:
         text_file.write(results_string)
     print(f' Wrote {fn_results_string}')
-
+    print(results_string)
 
 
 @click.command()
@@ -259,4 +286,3 @@ def cli(input, output, config, model_id):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
-

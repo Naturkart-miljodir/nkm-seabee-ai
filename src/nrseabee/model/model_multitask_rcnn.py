@@ -42,15 +42,21 @@ class MyMultitaskRoIHeads(RoIHeads):
     def __init__(self, *args, **kwargs):
         self.n_classes_per_sub_task = kwargs.pop('n_classes_per_sub_task')
         self.ignore_label_for_each_sub_task = kwargs.pop('ignore_label_for_each_sub_task')
+        self.sub_tasks_main_class_dependent = kwargs.pop('sub_tasks_main_class_dependent')
         self.use_batched_nms = kwargs.pop('use_batched_nms') if 'use_batched_nms' in kwargs else False
         needed_params_default = {'fg_iou_thresh': 0.5, 'bg_iou_thresh': 0.5, 'batch_size_per_image': 512, 'positive_fraction': 0.25, 'bbox_reg_weights': None, 'score_thresh': 0.05, 'nms_thresh': 0.5, 'detections_per_img': 1000}
         kwargs = {**needed_params_default, **kwargs}
         super(MyMultitaskRoIHeads, self).__init__(*args, **kwargs)
 
-        self.sub_class_predictors = nn.ModuleList()
-        if self.n_classes_per_sub_task:
-            for n in self.n_classes_per_sub_task:
-                self.sub_class_predictors.append(MySubclassPredictor(self.box_predictor.cls_score.in_features, n))
+        self.n_classes = self.box_predictor.cls_score.out_features
+
+        # Create the sub-class predictors
+        self.sub_class_predictors_for_each_main_task = nn.ModuleList()
+        for n in self.n_classes_per_sub_task:
+            sub_class_predictors = nn.ModuleList()
+            for main_task in range(self.n_classes):
+                sub_class_predictors.append(MySubclassPredictor(self.box_predictor.cls_score.in_features, n))
+            self.sub_class_predictors_for_each_main_task.append(sub_class_predictors)
 
     def forward(
             self,
@@ -90,10 +96,14 @@ class MyMultitaskRoIHeads(RoIHeads):
         box_features = self.box_head(box_features)
         class_logits, box_regression = self.box_predictor(box_features)
 
-        # Create a predictor for each sub-task
-        all_sub_class_logits = []
-        for sub_class_predictor in self.sub_class_predictors:
-            all_sub_class_logits.append(sub_class_predictor(box_features))
+        # Get logits for each sub-task
+        all_sub_class_logits_for_each_main_task = []
+        for sub_class_predictors in self.sub_class_predictors_for_each_main_task:
+            sub_class_logits_for_each_main_task = []
+            for main_task in range(self.n_classes):
+                sub_class_logits = sub_class_predictors[main_task](box_features)
+                sub_class_logits_for_each_main_task.append(sub_class_logits)
+            all_sub_class_logits_for_each_main_task.append(sub_class_logits_for_each_main_task)
 
         result: List[Dict[str, torch.Tensor]] = []
         losses = {}
@@ -109,23 +119,38 @@ class MyMultitaskRoIHeads(RoIHeads):
             # Then we move on to the additional tasks, and store losses in their respective 'loss_classifier_sub{ind}'
             task_ind = 1
             labels_initial_task_cat = torch.cat(labels_initial_task, dim=0)
-            for sub_class_logits in all_sub_class_logits:
+            for sub_class_logits_for_each_main_task in all_sub_class_logits_for_each_main_task:
                 labels_for_this_task_cat = torch.cat([lab[:, task_ind] for lab in labels], dim=0)
                 idx_not_ignore = (labels_initial_task_cat != 0) & (labels_for_this_task_cat != self.ignore_label_for_each_sub_task[task_ind-1])
                 if torch.any(idx_not_ignore):
+                    if not self.sub_tasks_main_class_dependent[task_ind-1]:
+                        labels_initial_task_cat_TMP = torch.ones_like(labels_initial_task_cat)  # Let all subtasks share the same classifier independent of main class
+                    else:
+                        labels_initial_task_cat_TMP = labels_initial_task_cat
+                    tmp = [sub_class_logits_for_each_main_task[labels_initial_task_cat_TMP[ix]][None, ix].mT for ix in range(len(labels_initial_task_cat_TMP))]
+                    sub_class_logits = torch.stack(tmp, dim=0).squeeze(-1)
                     loss_sub_classifier = F.cross_entropy(sub_class_logits[idx_not_ignore], labels_for_this_task_cat[idx_not_ignore], reduction='sum') / idx_not_ignore.shape[0]  # Make loss for the sub-tasks on the same scale as those from the main one
                     losses[f"loss_classifier_sub{task_ind}"] = loss_sub_classifier
                 task_ind += 1
         else:
             if self.n_classes_per_sub_task:
+                pred_labels_initial_task_cat = torch.tensor([torch.argmax(cl) for cl in class_logits])
                 all_pred_subtask_scores = []
-                for sub_class_logits in all_sub_class_logits:
+                for sub_task_main_class_dependent, sub_class_logits_for_each_main_task in zip(self.sub_tasks_main_class_dependent, all_sub_class_logits_for_each_main_task):
+                    if not sub_task_main_class_dependent:
+                        pred_labels_initial_task_cat_TMP = torch.ones_like(pred_labels_initial_task_cat)  # Let all subtasks share the same classifier independent of main class
+                    else:
+                        pred_labels_initial_task_cat_TMP = pred_labels_initial_task_cat
+                    tmp = [sub_class_logits_for_each_main_task[pred_labels_initial_task_cat_TMP[ix]][None, ix].mT for ix in range(len(pred_labels_initial_task_cat_TMP))]
+                    sub_class_logits = torch.stack(tmp, dim=0).squeeze(-1)
                     pred_scores_subtask = F.softmax(sub_class_logits, -1)
                     all_pred_subtask_scores.append(pred_scores_subtask)
                 all_pred_subtask_scores_combined = torch.cat(all_pred_subtask_scores, 1)
                 boxes, scores, labels, sub_labels = self.postprocess_detections(class_logits, box_regression, proposals, image_shapes, all_pred_subtask_scores_combined)
             else:
-                boxes, scores, labels = super().postprocess_detections(class_logits, box_regression, proposals, image_shapes)
+                dummy_pred_subtask_scores = torch.zeros((class_logits.shape[0], 1), device=class_logits.device)
+                boxes, scores, labels, _ = self.postprocess_detections(class_logits, box_regression, proposals, image_shapes, dummy_pred_subtask_scores)
+
             num_images = len(boxes)
             for i in range(num_images):
                 tmp = {
@@ -344,11 +369,46 @@ class MyMultitaskRoIHeads(RoIHeads):
             labels.append(labels_in_image)
         return matched_idxs, labels
 
-def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, min_size, max_size, use_batched_nms=False):
+def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, use_batched_nms=False):
     # Create a model with the extended, multi-task-handling RoiHeads
     model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(weights='DEFAULT', trainable_backbone_layers=5, min_size=min_size, max_size=max_size)
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
     old_head = model.roi_heads
-    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms)
+    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent)
+    return model
+
+def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, use_batched_nms=False):
+    # Create a model with the extended, multi-task-handling RoiHeads
+    from torchvision.models.detection import FasterRCNN
+    from torchvision.models.detection.backbone_utils import resnet_fpn_backbone
+    from torchvision.models.resnet import ResNet101_Weights, ResNet50_Weights
+
+    # Try to do the same as in torchvision.models.detection.fasterrcnn_resnet50_fpn_v2, except for the final loading of the weights
+
+    backbone = torchvision.models.resnet.resnet101(weights=ResNet101_Weights.DEFAULT)
+    backbone = torchvision.models.detection.backbone_utils._resnet_fpn_extractor(backbone, 5, norm_layer=nn.BatchNorm2d)
+
+    rpn_anchor_generator = torchvision.models.detection.faster_rcnn._default_anchorgen()
+    rpn_head = torchvision.models.detection.rpn.RPNHead(backbone.out_channels, rpn_anchor_generator.num_anchors_per_location()[0], conv_depth=2)
+    box_head = torchvision.models.detection.faster_rcnn.FastRCNNConvFCHead(
+        (backbone.out_channels, 7, 7), [256, 256, 256, 256], [1024], norm_layer=nn.BatchNorm2d
+    )
+    model = FasterRCNN(
+        backbone,
+        num_classes=n_classes+1,
+        rpn_anchor_generator=rpn_anchor_generator,
+        rpn_head=rpn_head,
+        box_head=box_head,
+        min_size=min_size,
+        max_size=max_size
+    )
+
+    # if weights is not None:
+    #     model.load_state_dict(weights.get_state_dict(progress=progress))
+
+    # model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
+    old_head = model.roi_heads
+    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent)
+
     return model
 

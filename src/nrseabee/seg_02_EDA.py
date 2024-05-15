@@ -32,6 +32,11 @@ def read_pngGT_as_uint(fpath: Union[str, Path]) -> np.ndarray:
         gt = np.asarray(f, dtype=np.uint8)
     return gt
 
+def read_mmap(fpath: Union[str, Path], shape: tuple, dtype: np.dtype):
+    img = np.memmap(fpath, dtype=dtype, mode="r", shape=shape)
+    img = np.squeeze((np.moveaxis(img, 0, -1)))
+    return img
+
 
 def perform_and_save_EDA(
         dataset: CN,
@@ -54,8 +59,9 @@ def perform_and_save_EDA(
         img_class_values[b] = cl_dict
 
     for img_id, img_info in dataset.images.items():
-        fpath_img = img_info.image_path
-        fpath_gt = img_info.annotation_path
+        fpath_img = img_info.mmap_path
+        fpath_gt = img_info.mmap_annotation_path
+
         if dataset.get("root") is not None:
             fpath_img = Path(dataset.root) / fpath_img
             fpath_gt = Path(dataset.root) / fpath_gt
@@ -63,9 +69,16 @@ def perform_and_save_EDA(
         bnameIm = fpath_img.stem
         print(f"checking: {bnameIm}")
 
-        img = read_tiff_with_rasterio(fpath_img, bands=None)
+        # img = read_tiff_with_rasterio(fpath_img, bands=None)
 
-        gt = read_pngGT_as_uint(fpath_gt)
+        # gt = read_pngGT_as_uint(fpath_gt)
+
+        img = read_mmap(fpath_img, 
+                        shape=(dataset.n_bands, img_info.height, img_info.width), 
+                        dtype=np.float32)
+        gt = read_mmap(fpath_gt, 
+                       shape=(1, img_info.height, img_info.width), 
+                       dtype=np.uint8)
 
         for cl in np.unique(gt):
             if cl != ignore_index:
@@ -106,12 +119,12 @@ def eda(dataset, cfg):
     a = df_tmp.iloc[:, :-1].div(df_tmp["sum"], axis=0) * 100
 
     bnamesTest = [
-        Path(dataset.images[k]["annotation_path"]).stem
+        Path(dataset.images[k]["mmap_annotation_path"]).stem
         for k in dataset.images.keys()
         if k in dataset.test_areas
     ]
     bnamesTrain = [
-        Path(dataset.images[k]["annotation_path"]).stem
+        Path(dataset.images[k]["mmap_annotation_path"]).stem
         for k in dataset.images.keys()
         if k not in dataset.test_areas + dataset.val_areas
     ]

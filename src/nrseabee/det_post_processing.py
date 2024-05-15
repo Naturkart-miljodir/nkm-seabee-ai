@@ -9,9 +9,11 @@ import geopandas as gpd
 from shapely.geometry import box
 from datetime import datetime
 
+
 def georeference_output(dpath_result, idict, cfg):
 
-    fn_input = dpath_result / "mscoco_pred_MULTITASK.json"  # Note: Fixed coco input filename
+    fn_input = dpath_result / "mscoco_pred.json"  # Note: Fixed coco input filename
+    # fn_input = dpath_result / "mscoco_pred_MULTITASK.json"  # Note: Fixed coco input filename
 
     images_pth = Path(idict.dataset.root) / "images"
 
@@ -44,6 +46,14 @@ def georeference_output(dpath_result, idict, cfg):
 
     df = None  # Will contain the combined dataframe for all the image files
 
+    # Create a dictionary to store annotations for each image, and populate it
+    annotations_by_image_id = {}
+    for ann in data['annotations']:
+        image_id = ann['image_id']
+        if image_id not in annotations_by_image_id:
+            annotations_by_image_id[image_id] = []
+        annotations_by_image_id[image_id].append(ann)
+
     # Loop through each of the images (jpg patches), and process them in turn
     for im in data['images']:
         # Read the geo-transform from the accompanying world file (.jgw)
@@ -52,11 +62,11 @@ def georeference_output(dpath_result, idict, cfg):
         a, d, b, e, c, f = [float(line.strip()) for line in jgw_lines]
         geotransform = rasterio.transform.Affine(a, b, c, d, e, f)
 
-        # Create a panda dataframe from the annotations matching the given image
-        df_tmp = pd.DataFrame([ann for ann in data['annotations'] if ann['image_id'] == im['id']])
-
-        if len(df_tmp) == 0:
+        if im['id'] not in annotations_by_image_id:
             continue
+
+        # Create a panda dataframe from the annotations matching the current image id
+        df_tmp = pd.DataFrame(annotations_by_image_id[im['id']])
 
         # Create a polygon geometry for each annotation using the bounding box coordinates and the file's geo-transform
         def create_polygon(row):

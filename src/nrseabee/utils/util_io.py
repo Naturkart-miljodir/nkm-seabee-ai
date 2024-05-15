@@ -19,13 +19,13 @@ class ModelNotFoundError(FileNotFoundError):
     pass
 
 
-def read_memmap(mmap_path, img_path):
-    with rasterio.open(img_path) as f:
-        shape = f.shape
-        dtype = f.dtypes[0]
-        n_bands = f.count
-    shape = [n_bands, shape[0], shape[1]]
-    img = np.memmap(mmap_path, dtype=dtype, mode='r', shape=tuple(shape))
+def read_memmap(mmap_path, shape, dtype):
+    # with rasterio.open(img_path) as f:
+    #     shape = f.shape
+    #     dtype = f.dtypes[0]
+    #     n_bands = f.count
+    # shape = [n_bands, shape[0], shape[1]]
+    img = np.memmap(mmap_path, dtype=dtype, mode='r', shape=shape)
     img = np.squeeze((np.moveaxis(img, 0, -1)))
     return img
 

@@ -2,6 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 import itertools
+import pandas as pd
 
 import click
 import numpy as np
@@ -12,7 +13,7 @@ from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
 from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, predict_one_img_merge_mode
-from nrseabee.utils.util_io import read_tiff, save_to_csv
+from nrseabee.utils.util_io import read_tiff, save_to_csv, read_memmap
 from nrseabee.utils import util_io
 from sklearn.metrics import confusion_matrix, classification_report, \
     ConfusionMatrixDisplay
@@ -27,14 +28,17 @@ def iter_dataset(datasetinfo: CN):
     for imid, iminfo in datasetinfo.images.items():
         if "test_areas" in datasetinfo and imid not in datasetinfo.test_areas:
             continue
-        fpath_img = iminfo.image_path
-        fpath_gt = iminfo.get("annotation_path")
+        fpath_img = iminfo.get("mmap_path") 
+        fpath_gt = iminfo.get("mmap_annotation_path")
         if root is not None:
-            fpath_img = Path(root) / iminfo.image_path
+            fpath_img = Path(root) / iminfo.get("mmap_path")
             if fpath_gt is not None:
-                fpath_gt = Path(root) / iminfo.annotation_path
-        img = read_tiff(fpath_img, datasetinfo.bands)
-        gt = None if fpath_gt is None else read_tiff(fpath_gt)
+                fpath_gt = Path(root) / iminfo.get("mmap_annotation_path")
+        img = read_memmap(fpath_img, 
+                          (datasetinfo.n_bands, iminfo.height, iminfo.width), 
+                          np.float32)
+        gt = None if fpath_gt is None else \
+            read_memmap(fpath_gt, (1, iminfo.height, iminfo.width), np.uint8)
         yield imid, img, gt
 
 
@@ -147,11 +151,37 @@ def test_model(dpath_model, dpath_result, idict, cfg):
         gt_list += [meta["classes"][cl] for cl in gt[gt != 255]]
         pred_list += [meta["classes"][cl] for cl in pred[gt != 255]]
 
-    cm = confusion_matrix(gt_list, pred_list, labels=meta["classes"])
     cl_report = classification_report(gt_list, pred_list, 
                                       labels=meta["classes"])
-    # cm_disp = ConfusionMatrixDisplay(confusion_matrix=cm,
-    #                                  display_labels=meta["classes"]).plot()
+
+    # Confusion matrix
+    cmap = plt.cm.get_cmap('Blues')
+    cm = confusion_matrix(gt_list, pred_list, labels=meta["classes"])
+    log_cm = np.log10(cm + 1)
+    cm_disp = ConfusionMatrixDisplay(confusion_matrix=log_cm,
+                                     display_labels=meta["classes"]).\
+                                        plot(include_values=False,
+                                             xticks_rotation="vertical", 
+                                             cmap=cmap)
+    plt.savefig(dpath_result / "confusion_matrix.png")
+
+    y_true = pd.Series(gt_list, name="Actual")
+    y_pred = pd.Series(pred_list, name="Predicted")
+    df_confusion = pd.crosstab(y_true, y_pred)
+    df_confusion.to_csv(dpath_result / "confusion_matrix.csv")
+    df_confusion.to_html(dpath_result / "confusion_matrix.html")
+
+    norm_cm = cm / cm.sum(axis=1, keepdims=True)
+    cm_disp = ConfusionMatrixDisplay(confusion_matrix=norm_cm,
+                                    display_labels=meta["classes"]).\
+                                    plot(include_values=True,
+                                            xticks_rotation="vertical", 
+                                            cmap=cmap)
+    plt.savefig(dpath_result / "norm_confusion_matrix.png")
+    
+    df_norm_confusion = pd.crosstab(y_true, y_pred, normalize="index")
+    df_norm_confusion.to_csv(dpath_result / "norm_confusion_matrix.csv")
+    df_norm_confusion.to_html(dpath_result / "norm_confusion_matrix.html")
 
     accs, ious, pA, mA, mIU, fIU = compute_seg_scores(
         n_t_i_accum, n_tp_i_accum, n_union_i_accum)

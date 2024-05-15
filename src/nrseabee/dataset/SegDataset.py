@@ -101,27 +101,30 @@ class TrainSegmDataset(BaseSegmDataset):
             list(self.img_ids)
         )
         imginfo = self.datasetinfo.images[imid]
-        fpath_img = imginfo.image_path
-        fpath_gt = imginfo.annotation_path
+        # fpath_img = imginfo.image_path
+        # fpath_gt = imginfo.annotation_path
         fpath_mmap = imginfo.mmap_path
         fpath_mmap_gt = imginfo.mmap_annotation_path
+        height = imginfo.height
+        width = imginfo.width
+        n_bands = self.datasetinfo.get("n_bands")
         root = self.datasetinfo.get("root")
         if self.datasetinfo.get("root") is not None:
-            fpath_img = Path(root) / fpath_img
-            fpath_gt = Path(root) / fpath_gt
+            fpath_mmap = Path(root) / fpath_mmap
+            fpath_mmap_gt = Path(root) / fpath_mmap_gt
 
         if imid in self.img_cache:
             img = self.img_cache[imid]
         else:
             # img = read_tiff(fpath_img, self.bands)
-            img = read_memmap(fpath_mmap, fpath_img)
+            img = read_memmap(fpath_mmap, (n_bands, height, width), np.float32)
             if self.cache:
                 self.img_cache[imid] = img
         if imid in self.gt_cache:
             gt = self.gt_cache[imid]
         else:
             # gt = read_tiff(fpath_gt)
-            gt = read_memmap(fpath_mmap_gt, fpath_gt)
+            gt = read_memmap(fpath_mmap_gt, (1, height, width), np.uint8)
             gt = gt.astype(int)
             if self.cache:
                 self.gt_cache[imid] = gt
