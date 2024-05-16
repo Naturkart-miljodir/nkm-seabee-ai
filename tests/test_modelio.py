@@ -22,7 +22,7 @@ def patch_torch(monkeypatch):
     def save_model(state_dict, buffer):
         pickle.dump(state_dict, buffer)
 
-    def load_model(buffer):
+    def load_model(buffer, map_location=None):
         return pickle.load(buffer)
 
     monkeypatch.setattr(util_io.torch, "save", save_model)
