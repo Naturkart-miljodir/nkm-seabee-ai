@@ -7,6 +7,7 @@ import click
 import numpy as np
 import geopandas as gpd
 from yacs.config import CfgNode as CN
+import fiona
 
 from nrseabee.seg_defaults import get_cfg_defaults
 
@@ -203,7 +204,9 @@ def pre_process_annotation(idict, cfg):
         _image_meta = get_image_meta(dataset)
         _main_path = dataset.root
         _gpkg_file = Path(_main_path) / dataset.annotations
-        _annotations = gpd.read_file(_gpkg_file, layer="annotation")
+        _layers = fiona.listlayers(_gpkg_file)
+        _annotation_name = [layer for layer in _layers if "annotation" in layer][0]
+        _annotations = gpd.read_file(_gpkg_file, layer=_annotation_name)
         _annotations = _annotations.to_crs(_image_meta["crs"])
         _annotations.dropna(subset=[dataset_cfg.class_attr], inplace=True)
         annotations_sets.append(_annotations)
@@ -224,7 +227,9 @@ def pre_process_annotation(idict, cfg):
 
         main_path = dataset.root
         gpkg_file = Path(main_path) / dataset.annotations
-        subareas = gpd.read_file(gpkg_file, layer=dataset_cfg.area_attr)
+        _layers = fiona.listlayers(_gpkg_file)
+        _subarea_name = [layer for layer in _layers if dataset_cfg.area_attr in layer][0]
+        subareas = gpd.read_file(gpkg_file, layer=_subarea_name)
         subareas = subareas.to_crs(image_meta["crs"])
         subareas_indices = subareas["id"].unique()
 
