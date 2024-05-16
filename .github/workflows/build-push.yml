@@ -23,6 +23,15 @@ jobs:
     - name: "Checkout"
       uses: actions/checkout@v3
 
+    - name: Docker meta builder
+      id: meta-builder
+      uses: docker/metadata-action@v3
+      with:
+        images: europe-west1-docker.pkg.dev/seabee/images/${{ env.IMAGE_NAME }}-builder
+        tags: |
+          type=sha,prefix=
+          type=raw,value=latest
+
     - name: Docker meta
       id: meta
       uses: docker/metadata-action@v3
@@ -50,6 +59,20 @@ jobs:
         username: "oauth2accesstoken"
         password: "${{ steps.auth.outputs.access_token }}"
 
+    - id: docker_push_builder
+      name: Build and push builder target
+      uses: docker/build-push-action@v2
+      with:
+        push: true
+        file: ./docker/Dockerfile
+        target: builder
+        tags: ${{ steps.meta-builder.outputs.tags }}
+        cache-from: type=registry,ref=europe-west1-docker.pkg.dev/seabee/images/${{ env.IMAGE_NAME }}-builder:latest
+        cache-to: type=inline
+        build-args: |
+          CUDAVERSION=11.6.2
+          PYTHONVERSION=3.8.12
+  
     - id: docker_push
       name: Build and push
       uses: docker/build-push-action@v2
