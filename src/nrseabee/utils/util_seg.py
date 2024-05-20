@@ -180,7 +180,6 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
     norm_pred = np.zeros(img.shape[:2])
     h, w = opt.SIZE
     xys_all = compute_sliding_windows(img.shape[:2], stride=opt.STRIDE, wsize=(h, w))
-    entropy = np.zeros((img.shape[:2]))
     nof_predictions = np.zeros((img.shape[:2]))
 
     #Create window function
@@ -253,13 +252,8 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
         norm_pred = np.abs(norm_pred)
         p_value = scipy.stats.norm.sf(abs(norm_pred))*2
 
-        # entropy estimation
-        temperature = 5.0  # tbd
-        prob_crop = softmax(pred_class/temperature)
-        norm_entropy = 1 + (prob_crop * np.log2(prob_crop)).sum(axis=2) / \
-            np.log2(float(pred_class.shape[2]))
 
-    return pred, p_value, norm_entropy
+    return pred, p_value 
 
 # %% PLOT
 def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):

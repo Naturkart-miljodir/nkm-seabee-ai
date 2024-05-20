@@ -98,54 +98,52 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
         hws_all = compute_sliding_windows((raster_h, raster_w), stride=stride, wsize=win_size)
         print(f"working on: {fpath_img.name} --> {len(hws_all)} tiles")
 
-        pred_final = np.zeros((raster_h, raster_w))
-        p_value_final = np.zeros((raster_h, raster_w))
-        entropy_final = np.zeros((raster_h, raster_w))
-        for i, hw in enumerate(hws_all):
-            for img, mask in iter_get_tiled_img(fpath_img, bands, window=(hw[1], hw[0], win_size[1], win_size[0])):
-                if mask.any():
-                    img = (np.float32(img) / 255.)
-                    if cfg.TRAIN.PRE_NORM:
-                        img = (img - mean) / std
-
-                    pred, p_value, norm_entropy = predict_one_img_merge_mode(
-                        model, img, cfg.TEST, meta, device)
-                    pred_final[hw[0]:hw[0]+win_size[0], 
-                               hw[1]:hw[1]+win_size[1]] = pred.copy()
-                    p_value_final[hw[0]:hw[0]+win_size[0], 
-                                  hw[1]:hw[1]+win_size[1]] = p_value.copy()
-                    entropy_final[hw[0]:hw[0]+win_size[0],
-                                  hw[1]:hw[1]+win_size[1]] = norm_entropy.copy()
-            if i % 10 == 0:
-                print(f"{i}/{len(hws_all)}")
-
-        fpath_save_pred = dpath_result / (fpath_img.stem + ".png")
-        Image.fromarray(pred_final.astype(np.uint8)).save(fpath_save_pred)
-        print(f"saved: {fpath_save_pred}")
-        
-        profile = {
+        profile_pred = {
+            'driver': 'GTiff',
+            'dtype': rasterio.uint8,
+            'count': 1,
+            'height': raster_h,
+            'width': raster_w,
+            'compress': 'lzw',
+            'nodata': 255,
+            }
+        profile_pvalue = {
             'driver': 'GTiff',
             'dtype': rasterio.float32,
             'count': 1,
-            'height': p_value_final.shape[0],
-            'width': p_value_final.shape[1],
+            'height': raster_h,
+            'width': raster_w,
             'compress': 'lzw',
             'nodata': 255,
             }
         fpath_save_certainty = dpath_result / (fpath_img.stem + "_pvalue.tif")
-        with rasterio.open(fpath_save_certainty, "w", **profile) as dst:
-            dst.write(np.expand_dims(p_value_final.astype(np.float32),0))
-        print(f"saved: {fpath_save_certainty}")
+        fpath_save_pred = dpath_result / (fpath_img.stem + "_pred.tif")
+        
+        with (rasterio.open(fpath_save_pred, "w", **profile_pred) as dst_pred,
+              rasterio.open(fpath_save_certainty, "w", **profile_pvalue) as dst_pvalue):
+            for i, hw in enumerate(hws_all):
+                window = (hw[1], hw[0], win_size[1], win_size[0])
+                for img, mask in iter_get_tiled_img(fpath_img, bands, window=window):
+                    if mask.any():
+                        img = (np.float32(img) / 255.)
+                        if cfg.TRAIN.PRE_NORM:
+                            img = (img - mean) / std
 
-        fpath_save_entropy = dpath_result / (fpath_img.stem + "_entropy.tif")
-        with rasterio.open(fpath_save_entropy, "w", **profile) as dst:
-            dst.write(np.expand_dims(entropy_final.astype(np.float32), 0))
-        print(f"saved: {fpath_save_entropy}")
+                        pred, p_value = predict_one_img_merge_mode(
+                            model, img, cfg.TEST, meta, device)
+                        dst_pvalue.write(np.expand_dims(p_value.astype(np.float32), 0),
+                                        window=Window(*window))
+                        dst_pred.write(np.expand_dims(pred.astype(np.uint8), 0),
+                                        window=Window(*window))
+                if i % 10 == 0:
+                    print(f"{i}/{len(hws_all)}")
+
+        print(f"saved: {fpath_save_pred}")
+        print(f"saved: {fpath_save_certainty}")
 
         odict.images[img_id] = datasetinfo.images[img_id]
         odict.images[img_id].prediction_path = str(fpath_save_pred)
         odict.images[img_id].certainty_path = str(fpath_save_certainty)
-        odict.images[img_id].entropy_path = str(fpath_save_entropy)
 
     return odict
 
