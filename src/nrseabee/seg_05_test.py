@@ -8,17 +8,19 @@ import click
 import numpy as np
 from PIL import Image
 import rasterio
+from rasterio.windows import Window
 import torch
 from yacs.config import CfgNode as CN
 
 from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, predict_one_img_merge_mode
+from nrseabee.utils.util_seg import compute_counts, compute_seg_scores, \
+    predict_one_img_merge_mode, compute_sliding_windows
 from nrseabee.utils.util_io import read_tiff, save_to_csv, read_memmap
 from nrseabee.utils import util_io
 from sklearn.metrics import confusion_matrix, classification_report, \
     ConfusionMatrixDisplay
 import matplotlib.pyplot as plt
-
+import time
 
 
 
@@ -94,62 +96,83 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     n_union_i_accum = np.zeros((len(meta["classes"])))
     gt_list, pred_list = [], []
 
+    win_size = cfg.DATASET.WIN_SIZE
     # %% SAVE PRED
-    for imid, img, gt in iter_dataset(datasetinfo):
-        img = (np.float32(img) / 255.)
-        if cfg.TRAIN.PRE_NORM:
-            img = (img - mean) / std
-        pred, p_value, norm_entropy = predict_one_img_merge_mode(
-            model, img, cfg.TEST, meta, device)
-
-        fpath_save_pred = dpath_result / f"pred_{imid}.png"
-        Image.fromarray(pred.astype(np.uint8)).save(fpath_save_pred)
-        print(f"saved: {fpath_save_pred}")
-        odataset.images[imid] = datasetinfo.images[imid]
-        odataset.images[imid].prediction_path = str(fpath_save_pred)
-
-        profile = {
+    for imid, img_big, gt_big in iter_dataset(datasetinfo):
+        assert gt_big is not None, (
+            f"Annotation image not specified for {imid}"
+            )
+        fpath_save_pred = dpath_result / f"pred_{imid}.tif"
+        fpath_save_certainty = dpath_result / f"pred_{imid}_pvalue.tif"
+        profile_pred = {
             'driver': 'GTiff',
-            'dtype': rasterio.float32,
+            'dtype': rasterio.uint8,
             'count': 1,
-            'height': p_value.shape[0],
-            'width': p_value.shape[1],
+            'height': img_big.shape[0],
+            'width': img_big.shape[1],
             'compress': 'lzw',
             'nodata': 255,
             }
-        fpath_save_certainty = dpath_result / f"pred_{imid}_pvalue.tif"
-        with rasterio.open(fpath_save_certainty, "w", **profile) as dst:
-            dst.write(np.expand_dims(p_value.astype(np.float32), 0))
-        print(f"saved: {fpath_save_certainty}")
-        odataset.images[imid].certainty_path = str(fpath_save_certainty)
+        profile_pvalue = {
+            'driver': 'GTiff',
+            'dtype': rasterio.float32,
+            'count': 1,
+            'height': img_big.shape[0],
+            'width': img_big.shape[1],
+            'compress': 'lzw',
+            'nodata': 255,
+            }
+        with (rasterio.open(fpath_save_pred, "w", **profile_pred) as dst_pred,
+            rasterio.open(fpath_save_certainty, "w", **profile_pvalue) as dst_pvalue):
+            min_hw = min(img_big.shape[0], img_big.shape[1])
+            if min_hw < min(win_size):
+                win_size = (min_hw, min_hw)
+            stride = min(win_size)
+            hws_all = compute_sliding_windows((img_big.shape[0], img_big.shape[1]), 
+                                            stride=stride, 
+                                            wsize=win_size)
+            for i, hw in enumerate(hws_all):
+                window = (hw[1], hw[0], win_size[1], win_size[0])
+                img = img_big[hw[0]:hw[0] + win_size[0], hw[1]:hw[1] + win_size[1], :]
+                gt = gt_big[hw[0]:hw[0] + win_size[0], hw[1]:hw[1] + win_size[1]]
 
-        fpath_save_entropy = dpath_result / f"pred_{imid}_entropy.tif"
-        with rasterio.open(fpath_save_entropy, "w", **profile) as dst:
-            dst.write(np.expand_dims(norm_entropy.astype(np.float32), 0))
-        print(f"saved: {fpath_save_entropy}")
-        odataset.images[imid].entropy_path = str(fpath_save_entropy)
+                img = (np.float32(img) / 255.)
+                if cfg.TRAIN.PRE_NORM:
+                    img = (img - mean) / std
 
-    # %% SCORES
-        assert gt is not None, (
-            f"Annotation image not specified for {imid}"
-        )
-        gt = gt.astype(np.uint8)
+                pred, p_value = predict_one_img_merge_mode(
+                    model, img, cfg.TEST, meta, device)
+                dst_pred.write(np.expand_dims(pred.astype(np.uint8), 0),
+                               window=Window(*window))
+                dst_pvalue.write(np.expand_dims(p_value.astype(np.float32), 0),
+                                 window=Window(*window))
+                
+                # %% SCORES
+                gt = gt.astype(np.uint8)
 
-        gt_show = np.where(gt != cfg.DATASET.IGNORE_INDEX, 
-                           gt, cfg.DATASET.IGNORE_INDEX)
-        pred_show = np.where(gt != cfg.DATASET.IGNORE_INDEX, 
-                             pred, cfg.DATASET.IGNORE_INDEX)
+                gt_show = np.where(gt != cfg.DATASET.IGNORE_INDEX, 
+                                   gt, cfg.DATASET.IGNORE_INDEX)
+                pred_show = np.where(gt != cfg.DATASET.IGNORE_INDEX, 
+                                     pred, cfg.DATASET.IGNORE_INDEX)
 
-        n_t_i, n_tp_i, n_union_i = compute_counts(
-            gt_show, pred_show, bins_class
-        )
+                n_t_i, n_tp_i, n_union_i = compute_counts(
+                    gt_show, pred_show, bins_class
+                )
 
-        n_t_i_accum += n_t_i
-        n_tp_i_accum += n_tp_i
-        n_union_i_accum += n_union_i
+                n_t_i_accum += n_t_i
+                n_tp_i_accum += n_tp_i
+                n_union_i_accum += n_union_i
 
-        gt_list += [meta["classes"][cl] for cl in gt[gt != 255]]
-        pred_list += [meta["classes"][cl] for cl in pred[gt != 255]]
+                gt_list += [meta["classes"][cl] for cl in gt[gt != 255]]
+                pred_list += [meta["classes"][cl] for cl in pred[gt != 255]]
+                        
+            odataset.images[imid] = datasetinfo.images[imid]
+            odataset.images[imid].prediction_path = str(fpath_save_pred)
+            odataset.images[imid].certainty_path = str(fpath_save_certainty)
+            print(f"saved: {fpath_save_pred}")
+            print(f"saved: {fpath_save_certainty}")
+
+ 
 
     cl_report = classification_report(gt_list, pred_list, 
                                       labels=meta["classes"])
