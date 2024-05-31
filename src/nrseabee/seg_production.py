@@ -113,28 +113,36 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
             'count': 1,
             'height': raster_h,
             'width': raster_w,
-            'compress': 'lzw',
+            'compress': 'lzw', 
             'nodata': 255,
             }
+        big_tiff_flag = "NO"
+        if raster_h * raster_w > 4e8:
+            big_tiff_flag = "YES"
+
         fpath_save_certainty = dpath_result / (fpath_img.stem + "_pvalue.tif")
         fpath_save_pred = dpath_result / (fpath_img.stem + "_pred.tif")
-        
-        with (rasterio.open(fpath_save_pred, "w", **profile_pred) as dst_pred,
-              rasterio.open(fpath_save_certainty, "w", **profile_pvalue) as dst_pvalue):
+        with (rasterio.open(fpath_save_pred, "w", **profile_pred, 
+                            blockxsize=256, blockysize=256, tiled=True, BIGTIFF=big_tiff_flag) as dst_pred,
+              rasterio.open(fpath_save_certainty, "w", **profile_pvalue, 
+                            blockxsize=256, blockysize=256, tiled=True, BIGTIFF=big_tiff_flag) as dst_pvalue):
             for i, hw in enumerate(hws_all):
                 window = (hw[1], hw[0], win_size[1], win_size[0])
                 for img, mask in iter_get_tiled_img(fpath_img, bands, window=window):
+                    p_value_save = np.zeros((1, win_size[0], win_size[1])).astype(np.float32)
+                    pred_save = np.zeros((1, win_size[0], win_size[1])).astype(np.uint8)
                     if mask.any():
                         img = (np.float32(img) / 255.)
                         if cfg.TRAIN.PRE_NORM:
                             img = (img - mean) / std
-
                         pred, p_value = predict_one_img_merge_mode(
                             model, img, cfg.TEST, meta, device)
-                        dst_pvalue.write(np.expand_dims(p_value.astype(np.float32), 0),
-                                        window=Window(*window))
-                        dst_pred.write(np.expand_dims(pred.astype(np.uint8), 0),
-                                        window=Window(*window))
+
+                        pred_save[0] = pred.astype(np.uint8)
+                        dst_pred.write(pred_save, window=Window(*window))
+                        p_value_save[0] = p_value.astype(np.float32)
+                        dst_pvalue.write(p_value_save, window=Window(*window))
+                        
                 if i % 10 == 0:
                     print(f"{i}/{len(hws_all)}")
 

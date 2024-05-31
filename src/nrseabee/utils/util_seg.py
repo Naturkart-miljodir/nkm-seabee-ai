@@ -194,12 +194,12 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
     win_2d = np.outer(win_r, win_c)
     win_3d = np.repeat(win_2d[:, :, np.newaxis], n_classes, axis=2)
 
-
     with torch.no_grad():
         for xys in grouper(xys_all, opt.BATCH_SIZE_PER_GPU, fillvalue=(None, None)):
             xys = [(x, y) for x, y in xys if x is not None]
 
-            image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) for x, y in xys]# C, H, W
+            image_patches = [np.copy(img[x:x + opt.SIZE[0], y:y + opt.SIZE[1]]).transpose((2, 0, 1)) 
+                             for x, y in xys]# C, H, W
             imgs_flip = [image_patch[:, ::-1, :] 
                          for image_patch in image_patches]
             imgs_mirror = [image_patch[:, :, ::-1] 
@@ -234,26 +234,33 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
                 pred_class[x:x + w, y:y + h, :] += out * win_3d    
                 nof_predictions[x:x + w, y:y + h] += 1.0 * win_2d
             del (outs)
+    
+    pred = np.argmax(pred_class, axis=-1)
 
-        pred = np.argmax(pred_class, axis=-1)
+    # p-value estimation
+    for b in range(0, pred_class.shape[2]):
+        ind_b = np.where(pred == b)
+        if len(ind_b) == 0:
+            continue
 
-        # p-value estimation
-        for b in range(0, pred_class.shape[2]):
-            pred_class[:, :, b] = pred_class[:, :, b] / nof_predictions
+        pred_class_b = pred_class[:, :, b]
+        ind_not0 = np.where(nof_predictions != 0)
+        pred_class_b[ind_not0] = pred_class_b[ind_not0] / nof_predictions[ind_not0]
+        pred_class[:, :, b] = pred_class_b
 
-            pred_class_b = pred_class[:, :, b]
-            ind_b = np.where(pred == b)
-            if len(ind_b) == 0:
-                continue
-            if mean_scr[b] != 0:
-                norm_pred[ind_b] = (pred_class_b[ind_b] - mean_scr[b])/std_scr[b]
-            else:
-                norm_pred[ind_b] = 4
-        norm_pred = np.abs(norm_pred)
-        p_value = scipy.stats.norm.sf(abs(norm_pred))*2
+        if mean_scr[b] != 0:
+            norm_pred[ind_b] = (pred_class_b[ind_b] - mean_scr[b])/std_scr[b]
+        else:
+            norm_pred[ind_b] = 4
 
+    norm_pred = np.abs(norm_pred)
+    p_value = scipy.stats.norm.sf(abs(norm_pred))*2
+    
+    # Remove nan, -inf and inf values
+    p_value[np.isnan(p_value) == True] = 0
+    p_value[np.isinf(p_value) == True] = 0
 
-    return pred, p_value 
+    return (pred, p_value) 
 
 # %% PLOT
 def show_GtAndPred(gt, pred, bins_colorbar, opt, title, figsize=(10,5)):
