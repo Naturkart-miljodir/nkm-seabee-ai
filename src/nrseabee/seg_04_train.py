@@ -384,6 +384,8 @@ def train_model(dpath_output, idict, cfg):
             mean_scr=[f"{val:.6f}" for val in mean_scr],
             std_scr=[f"{val:.6f}" for val in std_scr]
         )
+        if "break_points" in datasetinfo.keys():
+            output_meta.update({"break_points": datasetinfo["break_points"]})
         dpath_epoch = dpath_output / f'model_{epoch}.zip'
 
         save_model(

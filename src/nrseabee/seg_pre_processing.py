@@ -3,6 +3,8 @@ from pathlib import Path
 import shutil
 import rasterio
 import rasterio.features as features
+import rasterio.mask
+from rasterio.windows import Window
 import click
 import numpy as np
 import geopandas as gpd
@@ -10,6 +12,8 @@ from yacs.config import CfgNode as CN
 import fiona
 
 from nrseabee.seg_defaults import get_cfg_defaults
+from nrseabee.utils.util_hsi import subset_pcfa, optimal_band_merging
+from nrseabee.utils import util_io
 
 
 def save_memmap(data, file_path, dtype):
@@ -36,7 +40,7 @@ def create_area_mask(subareas, id, image_meta):
                  subareas.iterrows() if shapes[1]["id"] == id]
     bbox = geom_area[0][0].bounds
     xmin, ymin, xmax, ymax = bbox
-    res = image_meta["transform"][0]
+    res = image_meta["resolution"]
     w = int(np.round((xmax - xmin) / res))
     h = int(np.round((ymax - ymin) / res))
     transform_mask = rasterio.transform.from_bounds(xmin, ymin, xmax, ymax, w, h)
@@ -108,36 +112,78 @@ def create_annotation_mask(
     return anno_mask
 
 
-def get_image_meta(dataset):
-    images = dataset.images
-    resolutions = []
-    for img_i in images.keys():
-        # img_0 = [i for i in images.keys()][0]
-        img_path = Path(dataset.root) / images[img_i].image_path
-        with rasterio.open(img_path, "r") as src:
-            profile = src.profile
-            n_bands = src.count
-            crs = src.crs
-            transform = src.transform
-            nodata = src.nodata
+# def get_image_meta(dataset):
+#     images = dataset.images
+#     resolutions = []
+#     for img_i in images.keys():
+#         # img_0 = [i for i in images.keys()][0]
+#         img_path = Path(dataset.root) / images[img_i].image_path
+#         with rasterio.open(img_path, "r") as src:
+#             profile = src.profile
+#             n_bands = src.count
+#             crs = src.crs
+#             transform = src.transform
+#             nodata = src.nodata
 
-        assert nodata != None, f"Image {img_i} does not have a nodata value"
+#         assert nodata != None, f"Image {img_i} does not have a nodata value"
 
-        image_meta = {"profile": profile, "crs": crs, 
-                    "transform": transform, "n_bands": n_bands,
-                    "nodata": nodata}
-        resolutions.append(image_meta["profile"]["transform"][0])
-    resolutions = np.array(resolutions)
+#         image_meta = {"profile": profile, "crs": crs, 
+#                     "transform": transform, "n_bands": n_bands,
+#                     "nodata": nodata}
+#         resolutions.append(image_meta["profile"]["transform"][0])
+#     resolutions = np.array(resolutions)
 
-    assert (resolutions.max() - resolutions.min() < 1e-5), \
-           f"Resolutions of images in dataset are {resolutions}, and not equal"
+#     assert (resolutions.max() - resolutions.min() < 1e-5), \
+#            f"Resolutions of images in dataset are {resolutions}, and not equal"
+#     return image_meta
+
+def check_and_extract_datasets_meta(datasets):
+    img_resolutions = []
+    img_bands = []
+    img_crs = []
+    img_nodata = []
+    
+    for dataset_name, dataset in datasets.items():
+        images = dataset.images
+        for img_i in images.keys():
+            img_path = Path(dataset.root) / images[img_i].image_path
+            with rasterio.open(img_path, "r") as src:
+                n_bands = src.count
+                crs = src.crs
+                transform = src.transform
+                nodata = src.nodata
+
+            assert nodata != None, f"Image {img_i} does not have a nodata value"
+
+            image_meta = {"crs": crs, 
+                        "n_bands": n_bands, 
+                        "nodata": nodata,
+                        "resolution": transform[0]}
+            img_resolutions.append(transform[0])
+            img_bands.append(n_bands)
+            img_crs.append(int(crs['init'].lstrip('epsg:')))
+            img_nodata.append(nodata)
+        img_resolutions = np.array(img_resolutions)
+        img_bands = np.array(img_bands)
+        img_crs = np.array(img_crs)
+        img_nodata = np.array(img_nodata)
+
+    assert (img_resolutions.max() - img_resolutions.min() < 1e-5), \
+        f"Resolutions of images in dataset are {img_resolutions}, and not equal"
+    assert (img_bands.max() - img_bands.min() == 0), \
+        f"Number of image bands in dataset are {img_bands}, and not equal"
+    assert (np.any(img_crs == img_crs[0])), \
+        f"CRS of images in dataset are {img_crs}, and not equal"
+    assert (np.any(img_nodata == img_nodata[0])), \
+        f"CRS of images in dataset are {img_crs}, and not equal"
+
     return image_meta
 
 
-def extract_image_subarea(dataset, area_meta, n_bands):
+def extract_image_subarea(dataset, area_meta, image_meta):    
     area_transform = area_meta["transform"]
     h, w = area_meta["height"], area_meta["width"]
-    img_out = np.zeros((n_bands, h, w)).astype(np.float32)
+    img_out = np.zeros((image_meta["n_bands"], h, w)).astype(np.float32)
     for i, img_i in enumerate(dataset.images.keys()):
         img_path = Path(dataset.root) / dataset.images[img_i].image_path
         with rasterio.open(img_path, "r") as src:
@@ -157,11 +203,15 @@ def extract_image_subarea(dataset, area_meta, n_bands):
         img_sub = img_out[:, start_row:(start_row + img_n.shape[1]),
                           start_col:(start_col + img_n.shape[2])]
 
-        img_sub[img_n != dataset["nodata"]] = img_n[img_n != dataset["nodata"]]
+        img_sub[img_n != image_meta["nodata"]] = img_n[img_n != image_meta["nodata"]]
         img_out[:, start_row:(start_row + img_n.shape[1]),
                 start_col:(start_col + img_n.shape[2])] = img_sub
     return img_out
 
+def merge_bands(img, break_points):
+    # Reduce the resolution of the hyperspectral image using the PCFA method.
+    img_merged= subset_pcfa(img, break_points)
+    return img_merged
 
 def pre_process(idict, cfg):
     dataset = idict.dataset
@@ -199,31 +249,64 @@ def pre_process_annotation(idict, cfg):
     if datasets is None:
         datasets = CN(init_dict={dataset_cfg.name: dataset_cfg})
 
+    # check if the image meta (n_bands, crs, and resolution) 
+    # is equal accross all images in all datasets 
+    image_meta = check_and_extract_datasets_meta(datasets)
+
     annotations_sets = []
     for dataset_name, dataset in datasets.items():
-        _image_meta = get_image_meta(dataset)
+        # _image_meta = get_image_meta(dataset)
         _main_path = dataset.root
         _gpkg_file = Path(_main_path) / dataset.annotations
         _layers = fiona.listlayers(_gpkg_file)
         _annotation_name = [layer for layer in _layers if "annotation" in layer][0]
         _annotations = gpd.read_file(_gpkg_file, layer=_annotation_name)
-        _annotations = _annotations.to_crs(_image_meta["crs"])
+        _annotations = _annotations.to_crs(image_meta["crs"])
         _annotations.dropna(subset=[dataset_cfg.class_attr], inplace=True)
         annotations_sets.append(_annotations)
 
     # get annotation meta for all datasets
     anno_meta = create_annotation_meta(annotations_sets, dataset_cfg)
+    break_points = []
     
+    # get random samples from the dataset
+    if "n_merged_bands" in dataset:
+        n_bands_reduced = dataset.n_merged_bands
+        data_all = []
+        for dataset_name, dataset in datasets.items():
+            for i, img_i in enumerate(dataset.images.keys()):
+                img_path = Path(dataset.root) / dataset.images[img_i].image_path
+                with rasterio.open(img_path, "r") as src:
+                    height = src.height
+                    width = src.width
+                    n_lines = 50
+                    r_col = np.random.randint(n_lines, width - n_lines, 1)  # random n_lines
+
+                    window = Window(r_col[0], 0, n_lines, height)                            
+                    data = src.read(window=window)[:, 0::5, ::5]
+                    data = data.reshape(data.shape[0], -1)
+                    ind_valid = np.where(data.mean(axis=0) != src.nodata)[0]
+                    data = data[:, ind_valid]
+                    data_all.append(data)
+                             
+        data_all = np.concatenate(data_all, axis=1)
+        
+        # compute the optimal band merging (break points)
+        break_points = optimal_band_merging(data_all, n_bands_reduced)
+        break_points = [int(i) for i in break_points]
+
     height = {}
     width = {}
 
+    nodata_value = idict["dataset"].get("nodata")
+
     valid_subareas = []
     for (dataset_name, dataset), annotations in zip(datasets.items(), annotations_sets):
-        image_meta = get_image_meta(dataset)
-        profile = image_meta["profile"]
-        dataset["nodata"] = dataset.get(
-            "nodata", image_meta["nodata"]
-        )  # TODO remove? or make it write to parent dataset yml
+        # image_meta = get_image_meta(dataset)
+        # profile = image_meta["profile"]
+        # dataset["nodata"] = dataset.get(
+        #     "nodata", image_meta["nodata"]
+        # )  # TODO remove? or make it write to parent dataset yml
 
         main_path = dataset.root
         gpkg_file = Path(main_path) / dataset.annotations
@@ -246,9 +329,17 @@ def pre_process_annotation(idict, cfg):
                 continue
 
             img_subarea = extract_image_subarea(
-                dataset, area_meta, image_meta["n_bands"]
+                dataset, area_meta, image_meta
             )
-            nodata_value = idict["dataset"].get("nodata")
+
+            if "n_merged_bands" in dataset:
+                # break_points = [9, 20, 41, 48, 62, 82, 98, 111, 114, 116, 120, 
+                #                 125, 127, 135, 136, 138, 139, 147, 183, 224]
+                img_subarea = merge_bands(img_subarea, break_points)
+            
+            # If image nodata value is different from the defined dataset nodata value
+            if image_meta["nodata"] != nodata_value:
+                img_subarea[img_subarea == image_meta["nodata"]] = nodata_value
 
             anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
@@ -260,43 +351,18 @@ def pre_process_annotation(idict, cfg):
 
             valid_subareas.append((dataset_name, id_subarea))
 
-            # Output images
-            # profile.update(
-            #     compress="lzw",
-            #     count=img_subarea.shape[0],
-            #     height=area_meta["height"],
-            #     width=area_meta["width"],
-            #     crs=image_meta["crs"],
-            #     transform=area_meta["transform"],
-            #     nodata=nodata_value,
-            #     dtype=img_subarea.dtype,
-            # )
-
-            # output_img_name = Path.joinpath(
-            #     output_image_path, f"{dataset_name}_subarea_{id_subarea}.tif"
-            # )
-            # with rasterio.open(output_img_name, "w", **profile) as dst:
-            #     dst.write(img_subarea)
-
             output_mmap_name = Path.joinpath(
                 output_image_path, f"{dataset_name}_subarea_{id_subarea}.dat"
             )
             save_memmap(img_subarea, output_mmap_name, img_subarea.dtype)
 
-            # profile.update(
-            #     count=1, nodata=cfg.DATASET.IGNORE_INDEX, dtype=anno_mask.dtype
-            # )
-
-            # output_anno_name = Path.joinpath(
-            #     output_anno_path, f"{dataset_name}_subarea_{id_subarea}.tif"
-            # )
-            # with rasterio.open(output_anno_name, "w", **profile) as dst:
-            #     dst.write(np.expand_dims(anno_mask, 0))
-
             output_anno_mmap_name = Path.joinpath(
                 output_anno_path, f"{dataset_name}_subarea_{id_subarea}.dat"
             )
             save_memmap(anno_mask, output_anno_mmap_name, anno_mask.dtype)
+
+    # Update the number of bands in the dataset
+    image_meta["n_bands"] = img_subarea.shape[0]
 
     test_areas_str = []
     val_areas_str = []
@@ -312,6 +378,9 @@ def pre_process_annotation(idict, cfg):
     odict.dataset.codes = anno_meta["codes"]
     odict.dataset.classes = anno_meta["classes"]
 
+    if "n_merged_bands" in dataset:
+        odict.dataset["break_points"] = break_points
+ 
     images = {}
     for dataset_name, id_subarea in valid_subareas:
         subarea = f"{dataset_name}_area_" + str(id_subarea)
@@ -345,24 +414,41 @@ def pre_process_no_annotation(idict, cfg):
 
     main_path = dataset.root
     images = dataset.images
+
+    # Read the metadata from model training
+    model_id = idict.model.id
+    fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+    meta = util_io.load_model_meta(fpath_model)
+
+    nodata_value = idict["dataset"].get("nodata")
+
     out_images = {}
     for i, img_i in enumerate(images.keys()):
         img_path = Path(main_path) / images[img_i].image_path
+        img_fn = img_i + ".tif"
+        out_img_fn = output_dataset / "images" / img_fn
 
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
-            n_bands = src.count
-        #     img = src.read()
+            
+            if "break_points" in meta.keys():
+                break_points = meta["break_points"]
+                n_bands = len(break_points)
+                profile["count"] = n_bands
+                img = src.read()
+
+                if src.nodata != nodata_value:
+                    img[img == src.nodata] = nodata_value
+                    profile["nodata"] = nodata_value
+                img = merge_bands(img, break_points)
+                with rasterio.open(out_img_fn, "w", **profile) as dst:
+                    dst.write(img)
+            else:
+                n_bands = src.count
+                shutil.copy(img_path, out_img_fn)
+
         assert profile["nodata"] != None, f"Image {img_i} does not have a nodata value"
 
-        img_fn = img_i + ".tif"
-        out_img_fn = output_dataset / "images" / img_fn
-        # nodata = idict["dataset"].get("nodata", profile["nodata"])
-        # profile.update({'nodata': nodata})
-        # with rasterio.open(out_img_fn, "w", **profile) as dst:
-        #     dst.write(img)
-
-        shutil.copy(img_path, out_img_fn)
         out_images[img_i] = {"image_path": str(out_img_fn)}
 
     odict = initalize_odict(idict, output_dataset)
