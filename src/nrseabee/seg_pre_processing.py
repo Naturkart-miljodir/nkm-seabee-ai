@@ -431,6 +431,13 @@ def pre_process_no_annotation(idict, cfg):
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
             
+            # Check if the image nee to be written as BIGTIFF
+            big_tiff_flag = "NO"
+            if src.meta["width"] * src.meta["height"] > 4e8:
+                big_tiff_flag = "YES"
+                profile.update({"blockxsize": 256, "blockysize": 256, 
+                                "tiled": True, "BIGTIFF": big_tiff_flag})
+
             if "break_points" in meta.keys():
                 break_points = meta["break_points"]
                 n_bands = len(break_points)
@@ -445,7 +452,14 @@ def pre_process_no_annotation(idict, cfg):
                     dst.write(img)
             else:
                 n_bands = src.count
-                shutil.copy(img_path, out_img_fn)
+                if src.nodata == nodata_value:
+                    shutil.copy(img_path, out_img_fn)
+                else:
+                    img[img == src.nodata] = nodata_value
+                    profile["count"] = n_bands
+                    profile["nodata"] = nodata_value
+                    with rasterio.open(out_img_fn, "w", **profile) as dst:
+                        dst.write(img)
 
         assert profile["nodata"] != None, f"Image {img_i} does not have a nodata value"
 
@@ -454,7 +468,7 @@ def pre_process_no_annotation(idict, cfg):
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
     odict["dataset"]["n_bands"] = n_bands
-    odict["dataset"]["nodata"] = profile["nodata"]
+    odict["dataset"]["nodata"] = nodata_value
 
     return odict
 
