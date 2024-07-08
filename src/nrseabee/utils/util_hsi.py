@@ -1,5 +1,5 @@
 import numpy as np
-import matplotlib.pyplot as plt
+
 
 def pcfa_spectrum(data, break_pts_set):
     #data:  n_bands
@@ -67,7 +67,7 @@ def subset_pcfa(data, break_pts_set):
 #
 #  Return value : break_pts_set - break point set
 #______________________________________________________________________________
-def optimal_band_merging(data, n_features):
+def optimal_band_merging_org(data, n_features):
 
     n_bands = data.shape[0]
     break_pts_set = np.zeros((n_features)) + (n_bands - 1)
@@ -119,3 +119,69 @@ def optimal_band_merging(data, n_features):
     return break_pts_set.astype(int)
 
 
+def get_piecewise_constant_breakpoints(data, max_breakpoints):
+    # A more-or-less auto-translated (chatgpt) version of AJ's original MATLAB code
+    M, N = data.shape
+    if max_breakpoints == 0:
+        max_breakpoints = N
+
+    # Store the representation error for every sub-block in D
+    D = np.zeros((N, N))
+    for s in range(1, N):
+        for r in range(s):
+            D[r, s] = np.sum(np.var(data[:, r:s + 1], axis=1)) * (s - r + 1)  # Square representation error
+
+    # Create and fill in the B and rStar matrices
+    B = np.zeros((max_breakpoints, N))
+    for n in range(N):
+        B[0, n] = D[0, n]
+
+    rStar = -np.ones((max_breakpoints, N), dtype=int)
+
+    for n in range(1, N):
+        for k in range(1, min(n, max_breakpoints)):
+            minD = np.finfo(float).max
+            for r in range(k - 1, n):
+                h = D[r + 1, n] if r + 1 < N else 0
+                if B[k - 1, r] + h < minD:
+                    minD = B[k - 1, r] + h
+                    rStar[k, n] = r
+            B[k, n] = minD
+
+    # Work backwards to obtain the optimal cuts
+    breakpoints = -np.ones((max_breakpoints, N), dtype=int)
+    for kk in range(max_breakpoints):
+        k = kk
+        p = N - 1
+        nBPoints = 0
+        while k > 0:
+            pPre = rStar[k, p]
+            breakpoints[kk, nBPoints] = pPre
+            nBPoints += 1
+            k -= 1
+            if pPre < 1:
+                break
+            p = pPre
+
+    return breakpoints
+
+
+# ______________________________________________________________________________
+#  Name         : optimal_band_merging
+#  Description  : Estimate the optimal band merging using MSE-optimal band merging
+#  Input        : data - input data set (n_bands x n_samples)
+#				: n_features - number of break points
+#
+#  Return value : break_pts_set - break point set
+# ______________________________________________________________________________
+def optimal_band_merging(data, n_features):
+    if n_features <= 1:
+        return [data.shape[1]]
+
+    n_bands = data.shape[0]
+    all_breakpoints = get_piecewise_constant_breakpoints(data.T, n_features)
+
+    break_pts_set = all_breakpoints[n_features - 1, 0:n_features - 1][::-1] + 1
+    break_pts_set = np.append(break_pts_set, n_bands)  # Append the end point as final breakpoint
+
+    return break_pts_set
