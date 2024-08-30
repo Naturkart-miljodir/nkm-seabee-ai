@@ -91,6 +91,29 @@ def save_model(
         zf.writestr("meta.yml", meta.dump())
         zf.writestr("cfg.yml", cfg.dump())
 
+def load_model_meta(
+    path: Union[str, Path],
+    ) -> dict:
+
+    """Load model from zip archive
+
+    See `save_model` for more details about return values
+
+    Parameters
+    ----------
+    path : Union[str, Path]
+        Path to file
+
+    Returns
+    -------
+        meta dict
+    """
+    
+    with zipfile.ZipFile(path) as zf:
+        meta = CN.load_cfg(
+            zf.read("meta.yml").decode("utf8")
+        )
+        return meta
 
 def load_model(
     path: Union[str, Path],

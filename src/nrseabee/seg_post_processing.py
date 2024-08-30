@@ -24,6 +24,7 @@ def convert2code_raster_mask_nodata(dpath_result, idict, cfg):
         with rasterio.open(fpath_img) as f:
             raster_h = f.meta["height"]
             raster_w = f.meta["width"]
+            profile = f.profile
 
         min_hw = min(raster_h, raster_w)
         if min_hw < min(win_size):
@@ -37,6 +38,8 @@ def convert2code_raster_mask_nodata(dpath_result, idict, cfg):
 
         profile_pred = {
             'driver': 'GTiff',
+            'crs': profile["crs"],
+            'transform': profile["transform"],
             'dtype': rasterio.uint32,
             'count': 1,
             'height': raster_h,
@@ -47,6 +50,8 @@ def convert2code_raster_mask_nodata(dpath_result, idict, cfg):
 
         profile_pvalue = {
             'driver': 'GTiff',
+            'crs': profile["crs"],
+            'transform': profile["transform"],
             'dtype': rasterio.float32,
             'count': 1,
             'height': raster_h,

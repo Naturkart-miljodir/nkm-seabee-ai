@@ -90,6 +90,7 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
             raster_h = f.meta["height"]
             raster_w = f.meta["width"]
             min_hw = min(raster_h, raster_w)
+            profile = f.profile
 
         if min_hw < min(win_size):
             win_size = (min_hw, min_hw)
@@ -100,6 +101,8 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
 
         profile_pred = {
             'driver': 'GTiff',
+            'crs': profile["crs"],
+            'transform': profile["transform"],
             'dtype': rasterio.uint8,
             'count': 1,
             'height': raster_h,
@@ -109,6 +112,8 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
             }
         profile_pvalue = {
             'driver': 'GTiff',
+            'crs': profile["crs"],
+            'transform': profile["transform"],
             'dtype': rasterio.float32,
             'count': 1,
             'height': raster_h,
