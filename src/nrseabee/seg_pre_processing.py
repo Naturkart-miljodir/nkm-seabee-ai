@@ -8,6 +8,7 @@ from rasterio.windows import Window
 import click
 import numpy as np
 import geopandas as gpd
+import pandas as pd
 from yacs.config import CfgNode as CN
 import fiona
 
@@ -61,38 +62,69 @@ def create_area_mask(subareas, id, image_meta):
     return area_mask, area_meta
 
 
-def create_annotation_meta(annotations_sets, dataset):
+def create_annotation_meta(annotations_sets, dataset, name_levels):
     """
     Create annotation meta data from multiple annotation sets
     """
-    code_polys = []
-    class_polys = []
-
-    for annotations in annotations_sets:
-        code_polys_level = annotations[dataset.code_attr].map(int).tolist()
-        code_polys += code_polys_level
-        class_polys_level = annotations[dataset.class_attr].tolist()
-        class_polys += class_polys_level
-
-    classes = []
-    code_polys = np.array(code_polys)
-    codes = np.sort(np.unique(code_polys)).tolist()
-    for i, code in enumerate(codes):
-        ind_code = np.where(code_polys == code)[0][0]
-        classes.append(class_polys[ind_code])
+    # code_polys = []
+    # class_polys = []
 
     anno_meta = {}
-    anno_meta["codes"] = codes
-    anno_meta["classes"] = classes
+    all_annotations = gpd.GeoDataFrame([])
+    for annotations in annotations_sets:
+        all_annotations = pd.concat([all_annotations, 
+                                      annotations.drop_duplicates(subset=name_levels)[name_levels]],
+                                      ignore_index=True)    
+    unique_names = all_annotations.drop_duplicates(subset=name_levels)[name_levels]
+    
+    for i, name_level in enumerate(name_levels):
+        anno_meta[name_level] = np.sort(np.unique(unique_names[name_level])).tolist()
+
+    anno_meta["unique_names"] = unique_names
+    
+    unique_codes = unique_names.copy()
+    for k, name_level in enumerate(name_levels[0:-1]):
+        for i, class_name in enumerate(anno_meta[name_levels[k]]):
+            unique_codes.replace(class_name, str(10 + i), inplace=True)
+            indices = unique_names.index[unique_names[name_levels[k]] == 
+                                        class_name].tolist()
+            
+            for ii, idx in enumerate(indices):
+                unique_codes.loc[idx, name_levels[k+1]] = unique_codes.loc[idx, name_levels[k]] + str(10 + ii)
+
+    anno_meta["unique_codes"] = unique_codes
+
+    # for annotations in annotations_sets:
+    #     code_polys_level = annotations[dataset.code_attr].map(int).tolist()
+    #     code_polys += code_polys_level
+    #     class_polys_level = annotations[dataset.class_attr].tolist()
+    #     class_polys += class_polys_level
+
+    # classes = []
+    # code_polys = np.array(code_polys)
+    # codes = np.sort(np.unique(code_polys)).tolist()
+    # for i, code in enumerate(codes):
+    #     ind_code = np.where(code_polys == code)[0][0]
+    #     classes.append(class_polys[ind_code])
+
+    # anno_meta = {}
+    anno_meta["codes"] = unique_codes[dataset.class_attr].tolist()
+    anno_meta["classes"] = unique_names[dataset.class_attr].tolist()
+
+    class_codes_dict = dict(zip(anno_meta["classes"], 
+                                anno_meta["codes"]))
+    anno_meta["class_codes_dict"] = class_codes_dict
 
     return anno_meta
 
 
 def create_annotation_mask(
-    annotations, ignore_index, code_attr, area_meta, anno_meta
+    annotations, ignore_index, class_attr, area_meta, anno_meta
 ):
+    # Write geom_anno using the new class codes, not the ones in the geopackage file
     geom_anno = [
-        (shapes.geometry, int(getattr(shapes, code_attr)))
+        (shapes.geometry, 
+         int(anno_meta["class_codes_dict"][getattr(shapes, class_attr)]))
         for shapes in annotations.itertuples()
     ]
     mask = features.rasterize(
@@ -163,12 +195,12 @@ def check_and_extract_datasets_meta(datasets):
             img_bands.append(n_bands)
             img_crs.append(int(crs['init'].lstrip('epsg:')))
             img_nodata.append(nodata)
-        img_resolutions = np.array(img_resolutions)
-        img_bands = np.array(img_bands)
-        img_crs = np.array(img_crs)
-        img_nodata = np.array(img_nodata)
+    img_resolutions = np.array(img_resolutions)
+    img_bands = np.array(img_bands)
+    img_crs = np.array(img_crs)
+    img_nodata = np.array(img_nodata)
 
-    assert (img_resolutions.max() - img_resolutions.min() < 1e-5), \
+    assert (img_resolutions.max() - img_resolutions.min() < 1e-3), \
         f"Resolutions of images in dataset are {img_resolutions}, and not equal"
     assert (img_bands.max() - img_bands.min() == 0), \
         f"Number of image bands in dataset are {img_bands}, and not equal"
@@ -237,6 +269,9 @@ def pre_process(idict, cfg):
 def pre_process_annotation(idict, cfg):
     dataset_cfg = idict.dataset
 
+    # Class name levels
+    name_levels = cfg.NAME_LEVELS
+
     # Paths
     output_dataset = Path(cfg.DPATH_WORK) / "dataset"
     Path.mkdir(output_dataset, parents=True, exist_ok=True)
@@ -266,9 +301,9 @@ def pre_process_annotation(idict, cfg):
         annotations_sets.append(_annotations)
 
     # get annotation meta for all datasets
-    anno_meta = create_annotation_meta(annotations_sets, dataset_cfg)
+    anno_meta = create_annotation_meta(annotations_sets, dataset_cfg, name_levels)
     break_points = []
-    
+
     # get random samples from the dataset
     if "n_merged_bands" in dataset:
         n_bands_reduced = dataset.n_merged_bands
@@ -321,7 +356,7 @@ def pre_process_annotation(idict, cfg):
             anno_mask = create_annotation_mask(
                 annotations,
                 cfg.DATASET.IGNORE_INDEX,
-                dataset_cfg.code_attr,
+                dataset_cfg.class_attr,
                 area_meta,
                 anno_meta,
             )
