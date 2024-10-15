@@ -169,7 +169,7 @@ def create_annotation_mask(
 #            f"Resolutions of images in dataset are {resolutions}, and not equal"
 #     return image_meta
 
-def check_and_extract_datasets_meta(datasets):
+def check_and_extract_datasets_meta(datasets, max_res_diff):
     img_resolutions = []
     img_bands = []
     img_crs = []
@@ -200,7 +200,7 @@ def check_and_extract_datasets_meta(datasets):
     img_crs = np.array(img_crs)
     img_nodata = np.array(img_nodata)
 
-    assert (img_resolutions.max() - img_resolutions.min() < 1e-3), \
+    assert (img_resolutions.max()/img_resolutions.min() < max_res_diff), \
         f"Resolutions of images in dataset are {img_resolutions}, and not equal"
     assert (img_bands.max() - img_bands.min() == 0), \
         f"Number of image bands in dataset are {img_bands}, and not equal"
@@ -271,6 +271,7 @@ def pre_process_annotation(idict, cfg):
 
     # Class name levels
     name_levels = cfg.NAME_LEVELS
+    max_res_diff = cfg.DATASET.MAX_RES_DIFF
 
     # Paths
     output_dataset = Path(cfg.DPATH_WORK) / "dataset"
@@ -286,7 +287,7 @@ def pre_process_annotation(idict, cfg):
 
     # check if the image meta (n_bands, crs, and resolution) 
     # is equal accross all images in all datasets 
-    image_meta = check_and_extract_datasets_meta(datasets)
+    image_meta = check_and_extract_datasets_meta(datasets, max_res_diff)
 
     annotations_sets = []
     for dataset_name, dataset in datasets.items():
