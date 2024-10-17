@@ -78,39 +78,43 @@ def create_annotation_meta(annotations_sets, dataset, name_levels):
     unique_names = all_annotations.drop_duplicates(subset=name_levels)[name_levels]
     
     for i, name_level in enumerate(name_levels):
-        anno_meta[name_level] = np.sort(np.unique(unique_names[name_level])).tolist()
+        names = np.asarray([val for val in unique_names[name_level] if val != None])
+        anno_meta[name_level] = np.sort(np.unique(names)).tolist()
 
     anno_meta["unique_names"] = unique_names
     
     unique_codes = unique_names.copy()
     for k, name_level in enumerate(name_levels[0:-1]):
         for i, class_name in enumerate(anno_meta[name_levels[k]]):
-            unique_codes.replace(class_name, str(10 + i), inplace=True)
-            indices = unique_names.index[unique_names[name_levels[k]] == 
-                                        class_name].tolist()
+            unique_codes.replace({name_levels[k]: class_name}, str(10 + i), inplace=True)
+            indices = unique_names.index[unique_names[name_levels[k]] == class_name].tolist()
             
-            for ii, idx in enumerate(indices):
-                unique_codes.loc[idx, name_levels[k+1]] = unique_codes.loc[idx, name_levels[k]] + str(10 + ii)
+            unique_names_next_lev = unique_names.loc[indices, name_levels[k+1]].drop_duplicates()
+            unique_names_next_list = [val for val in unique_names_next_lev if val != None]
+
+            for ii, class_name_lext_lev in enumerate(unique_names_next_list):
+                ind = unique_names_next_lev[unique_names_next_lev == class_name_lext_lev].index
+                unique_codes.replace({name_levels[k+1]:class_name_lext_lev}, 
+                                     unique_codes[name_levels[k]][indices[0]] + str(10 + ii), 
+                                     inplace=True)
 
     anno_meta["unique_codes"] = unique_codes
 
-    # for annotations in annotations_sets:
-    #     code_polys_level = annotations[dataset.code_attr].map(int).tolist()
-    #     code_polys += code_polys_level
-    #     class_polys_level = annotations[dataset.class_attr].tolist()
-    #     class_polys += class_polys_level
+    # Convert codes to integers
+    for name_level in name_levels:
+        unique_codes[name_level] = pd.to_numeric(unique_codes[name_level], 
+                                                 errors='coerce').astype("Int64")
 
-    # classes = []
-    # code_polys = np.array(code_polys)
-    # codes = np.sort(np.unique(code_polys)).tolist()
-    # for i, code in enumerate(codes):
-    #     ind_code = np.where(code_polys == code)[0][0]
-    #     classes.append(class_polys[ind_code])
+    anno_meta["codes"] = unique_codes[dataset.class_attr].drop_duplicates().tolist()
+    anno_meta["classes"] = unique_names[dataset.class_attr].drop_duplicates().tolist()
 
-    # anno_meta = {}
-    anno_meta["codes"] = unique_codes[dataset.class_attr].tolist()
-    anno_meta["classes"] = unique_names[dataset.class_attr].tolist()
+    # Sort the codes and classes with respect to the codes
+    sort_index = [i for i, x in sorted(enumerate(anno_meta["codes"]), 
+                                       key=lambda x: x[1])]
+    anno_meta["codes"] = [anno_meta["codes"][i] for i in sort_index]
+    anno_meta["classes"] = [anno_meta["classes"][i] for i in sort_index]
 
+    # Make class-code dictionary
     class_codes_dict = dict(zip(anno_meta["classes"], 
                                 anno_meta["codes"]))
     anno_meta["class_codes_dict"] = class_codes_dict
@@ -228,6 +232,9 @@ def extract_image_subarea(dataset, area_meta, image_meta):
             img_n = src.read(window=window_bounds)
         if ((window_bounds.col_off+window_bounds.width) < 0 or
            (window_bounds.row_off+window_bounds.height) < 0):
+            continue
+        if np.prod(img_n.shape) == 0:
+            # If the image is empty, skip it
             continue
 
         start_row = max([int(np.floor(-window_bounds.row_off)), 0])
