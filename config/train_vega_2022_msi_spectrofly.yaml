@@ -15,7 +15,7 @@ dataset:
         image_2:
             image_path: MSI_SpectroFly/vega_north/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
     annotations: Kelpmap_Annotation_Add_DEEP.gpkg
-    test_areas: [7,8,9,10,11,12,13,14,15,16] #[3, 11]
+    test_areas: [3, 11]
     val_areas: [2]
     class_attr: lev1_name
     code_attr: lev1_code
