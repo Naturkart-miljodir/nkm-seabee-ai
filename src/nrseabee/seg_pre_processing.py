@@ -379,8 +379,11 @@ def pre_process_annotation(idict, cfg):
                 # break_points = [9, 20, 41, 48, 62, 82, 98, 111, 114, 116, 120, 
                 #                 125, 127, 135, 136, 138, 139, 147, 183, 224]
                 img_subarea = merge_bands(img_subarea, break_points)
-            
+
             # If image nodata value is different from the defined dataset nodata value
+            if nodata_value == None:
+                # use image nodata value as dataset nodata value
+                nodata_value = image_meta["nodata"]  
             if image_meta["nodata"] != nodata_value:
                 img_subarea[img_subarea == image_meta["nodata"]] = nodata_value
 
