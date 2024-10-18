@@ -178,7 +178,7 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
     img_bands = []
     img_crs = []
     img_nodata = []
-    
+    image_metas = {}
     for dataset_name, dataset in datasets.items():
         images = dataset.images
         for img_i in images.keys():
@@ -199,6 +199,7 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
             img_bands.append(n_bands)
             img_crs.append(int(crs['init'].lstrip('epsg:')))
             img_nodata.append(nodata)
+            image_metas[dataset_name] = image_meta
     img_resolutions = np.array(img_resolutions)
     img_bands = np.array(img_bands)
     img_crs = np.array(img_crs)
@@ -213,7 +214,7 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
     assert (np.any(img_nodata == img_nodata[0])), \
         f"CRS of images in dataset are {img_crs}, and not equal"
 
-    return image_meta
+    return image_metas
 
 
 def extract_image_subarea(dataset, area_meta, image_meta):    
@@ -294,17 +295,17 @@ def pre_process_annotation(idict, cfg):
 
     # check if the image meta (n_bands, crs, and resolution) 
     # is equal accross all images in all datasets 
-    image_meta = check_and_extract_datasets_meta(datasets, max_res_diff)
+    image_metas = check_and_extract_datasets_meta(datasets, max_res_diff)
 
     annotations_sets = []
     for dataset_name, dataset in datasets.items():
-        # _image_meta = get_image_meta(dataset)
+        _image_meta = image_metas[dataset_name]
         _main_path = dataset.root
         _gpkg_file = Path(_main_path) / dataset.annotations
         _layers = fiona.listlayers(_gpkg_file)
         _annotation_name = [layer for layer in _layers if "annotation" in layer][0]
         _annotations = gpd.read_file(_gpkg_file, layer=_annotation_name)
-        _annotations = _annotations.to_crs(image_meta["crs"])
+        _annotations = _annotations.to_crs(_image_meta["crs"])
         _annotations.dropna(subset=[dataset_cfg.class_attr], inplace=True)
         annotations_sets.append(_annotations)
 
@@ -345,7 +346,7 @@ def pre_process_annotation(idict, cfg):
 
     valid_subareas = []
     for (dataset_name, dataset), annotations in zip(datasets.items(), annotations_sets):
-        # image_meta = get_image_meta(dataset)
+        _image_meta = image_metas[dataset_name]
         # profile = image_meta["profile"]
         # dataset["nodata"] = dataset.get(
         #     "nodata", image_meta["nodata"]
@@ -356,11 +357,11 @@ def pre_process_annotation(idict, cfg):
         _layers = fiona.listlayers(_gpkg_file)
         _subarea_name = [layer for layer in _layers if dataset_cfg.area_attr in layer][0]
         subareas = gpd.read_file(gpkg_file, layer=_subarea_name)
-        subareas = subareas.to_crs(image_meta["crs"])
+        subareas = subareas.to_crs(_image_meta["crs"])
         subareas_indices = subareas["id"].unique()
 
         for id_subarea in subareas_indices:
-            area_mask, area_meta = create_area_mask(subareas, id_subarea, image_meta)
+            area_mask, area_meta = create_area_mask(subareas, id_subarea, _image_meta)
             anno_mask = create_annotation_mask(
                 annotations,
                 cfg.DATASET.IGNORE_INDEX,
@@ -372,7 +373,7 @@ def pre_process_annotation(idict, cfg):
                 continue
 
             img_subarea = extract_image_subarea(
-                dataset, area_meta, image_meta
+                dataset, area_meta, _image_meta
             )
 
             if "n_merged_bands" in dataset:
@@ -383,9 +384,9 @@ def pre_process_annotation(idict, cfg):
             # If image nodata value is different from the defined dataset nodata value
             if nodata_value == None:
                 # use image nodata value as dataset nodata value
-                nodata_value = image_meta["nodata"]  
-            if image_meta["nodata"] != nodata_value:
-                img_subarea[img_subarea == image_meta["nodata"]] = nodata_value
+                nodata_value = _image_meta["nodata"]  
+            if _image_meta["nodata"] != nodata_value:
+                img_subarea[img_subarea == _image_meta["nodata"]] = nodata_value
 
             anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
@@ -407,8 +408,8 @@ def pre_process_annotation(idict, cfg):
             )
             save_memmap(anno_mask, output_anno_mmap_name, anno_mask.dtype)
 
-    # Update the number of bands in the dataset
-    image_meta["n_bands"] = img_subarea.shape[0]
+            # Update the number of bands in the dataset
+            image_metas[dataset_name]["n_bands"] = img_subarea.shape[0]
 
     test_areas_str = []
     val_areas_str = []
@@ -448,7 +449,7 @@ def pre_process_annotation(idict, cfg):
         }
 
     odict["dataset"]["images"] = CN(init_dict=images)
-    odict["dataset"]["n_bands"] = image_meta["n_bands"]
+    odict["dataset"]["n_bands"] = _image_meta["n_bands"]
     odict["dataset"]["nodata"] = nodata_value
 
     return odict
