@@ -54,8 +54,9 @@ class BaseSegmDataset(Dataset):
 
     def tensorize_img_gt(self, img, gt):
         "normalize if true & C==3"
-        img = (np.float32(img) / 255.).transpose((2,0,1))
+        img = np.float32(img).transpose((2,0,1))
         if self.pre_norm and img.shape[0] == 3:
+            img = np.float32(img) / 255.0
             img = self.normalize(torch.from_numpy(img.copy()))
         else:
             img = torch.from_numpy(img.copy())

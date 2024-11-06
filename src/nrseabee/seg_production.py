@@ -137,8 +137,9 @@ def predict_raster(dpath_model, dpath_result, idict, cfg):
                     p_value_save = np.zeros((1, win_size[0], win_size[1])).astype(np.float32)
                     pred_save = np.zeros((1, win_size[0], win_size[1])).astype(np.uint8)
                     if mask.any():
-                        img = (np.float32(img) / 255.)
+                        
                         if cfg.TRAIN.PRE_NORM:
+                            img = (np.float32(img) / 255.)
                             img = (img - mean) / std
                         pred, p_value = predict_one_img_merge_mode(
                             model, img, cfg.TEST, meta, device)

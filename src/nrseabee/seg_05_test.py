@@ -139,8 +139,8 @@ def test_model(dpath_model, dpath_result, idict, cfg):
                 img = img_big[hw[0]:hw[0] + win_size[0], hw[1]:hw[1] + win_size[1], :]
                 gt = gt_big[hw[0]:hw[0] + win_size[0], hw[1]:hw[1] + win_size[1]]
 
-                img = (np.float32(img) / 255.)
                 if cfg.TRAIN.PRE_NORM:
+                    img = (np.float32(img) / 255.)
                     img = (img - mean) / std
 
                 pred, p_value = predict_one_img_merge_mode(
