@@ -46,7 +46,7 @@ _C.MODEL.PRETRAINED = True
 
 # %% TRAIN
 _C.TRAIN = CN()
-_C.TRAIN.DEVICE = "cuda:1"  # "cuda:0", if torch.cuda.is_available() else "cpu"
+_C.TRAIN.DEVICE = "cuda:0"  # "cuda:0", if torch.cuda.is_available() else "cpu"
 _C.TRAIN.SEEDS = 1
 _C.TRAIN.PRE_NORM = True
 _C.TRAIN.SIZE = [448, 448]
@@ -75,7 +75,7 @@ _C.VAL.CACHE = True
 
 # %% TEST
 _C.TEST = CN()
-_C.TEST.DEVICE = "cuda:1"
+_C.TEST.DEVICE = "cuda:0"
 _C.TEST.PRE_NORM = True
 _C.TEST.SIZE = [448, 448]
 _C.TEST.STRIDE = 348
