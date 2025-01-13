@@ -215,7 +215,10 @@ def evaluate_one_epoch(model, data_loader, device_primary, n_epochs=1, score_thr
     coco_gt = convert_ds_to_coco(epoch_gt_ds)
     coco_dt = convert_ds_to_coco(epoch_dt_ds)
 
-    accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(epoch_dt_ds, epoch_gt_ds, model.roi_heads.n_classes_per_sub_task, model.roi_heads.ignore_label_for_each_sub_task)
+    if isinstance(model, torch.nn.DataParallel):
+        accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(epoch_dt_ds, epoch_gt_ds, model.module.roi_heads.n_classes_per_sub_task, model.module.roi_heads.ignore_label_for_each_sub_task)
+    else:
+        accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(epoch_dt_ds, epoch_gt_ds, model.roi_heads.n_classes_per_sub_task, model.roi_heads.ignore_label_for_each_sub_task)
 
     # Run the COCOeval code to extract AP and AR
     eval = COCOeval(coco_gt, coco_dt, iouType='bbox')
