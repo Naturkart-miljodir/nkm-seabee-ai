@@ -58,7 +58,7 @@ _C.INITIAL_MODEL = 'None'  # A file containing the model one should use as a sta
 # %% TRAIN
 # Augumentation is specified in the train.py. It's recommended to check out https://albumentations.ai/docs/getting_started/transforms_and_targets/ for available choices.
 _C.TRAIN = CN()
-_C.TRAIN.DEVICE = "cuda:0"  # Currently only single GPU supported
+_C.TRAIN.DEVICE = [0]  # Using DataParallel, so this is a list of devices
 _C.TRAIN.SEEDS = 1
 _C.TRAIN.SIZE = [896, 896]  # [h,w]
 _C.TRAIN.BATCH_SIZE = 3
@@ -87,7 +87,7 @@ _C.VAL.SKIP_EMPTY = False  # Whether to skip images without annotation
 
 # %% TEST
 _C.TEST = CN()
-_C.TEST.DEVICE = "cuda:1"
+_C.TEST.DEVICE = [1]  # See TRAIN.DEVICE
 # _C.TEST.SIZE = [-1, -1]  # NOT IN USE: Uses full sub-images during inference
 # _C.TEST.BATCH_SIZE = 1  # NOT IN USE: Handled interiorly by inference algorithm
 # _C.TEST.THRSH = 0.25  # NOT IN USE: Set using user-input config

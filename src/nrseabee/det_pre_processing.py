@@ -294,7 +294,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
 
     # Split into train and validation set if 'val_filenames' in dataset is specified
 
-    if 'val_filenames' in dataset:
+    if getattr(dataset, 'val_filenames', None):
 
         def create_coco_subset(coco, filenames):
             ret = copy.deepcopy(coco)

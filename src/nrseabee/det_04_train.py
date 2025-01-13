@@ -68,7 +68,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     if cfg.DATASET.CLASSES_SUBTASKS or cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK:
         assert len(cfg.DATASET.CLASSES_SUBTASKS) == len(cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK), f'Number of subtasks in cfg.DATASET.CLASSES_SUBTASKS != number in cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK'
 
-    device = torch.device(cfg.TRAIN.DEVICE if torch.cuda.is_available() else "cpu")
+    assert cfg.TRAIN.BATCH_SIZE % len(cfg.TRAIN.DEVICE) == 0, "Batch size must be divisible by the number of GPUs"
 
     random_seed(cfg.TRAIN.SEEDS)
 
@@ -115,7 +115,29 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
         state_dict, meta, model_cfg = load_model(cfg.INITIAL_MODEL)
         model.load_state_dict(state_dict)
         _logprint(f'NOTE: Loaded the following model as a starting point: {cfg.INITIAL_MODEL}')
-    model.to(device)
+
+    class ParallelWrapModel(torch.nn.Module):
+        def __init__(self, model):
+            super().__init__()
+            self.model = model
+
+        def forward(self, images, targets):
+            images = [images[i] for i in range(images.size(0))]  # Turn images (back) into a list of tensors
+            return self.model(images, targets)  # Call the underlying model's forward method
+
+        def __getattr__(self, name):
+            # Avoid recursion when accessing `model`
+            if name == "model":
+                return super().__getattr__(name)
+            # Forward other attributes to the wrapped model
+            return getattr(self.model, name)
+
+    device_primary = torch.device(f"cuda:{cfg.TRAIN.DEVICE[0]}" if torch.cuda.is_available() else "cpu")
+    model = model.to(device_primary)  # Move model to the primary device
+    if len(cfg.TRAIN.DEVICE) > 1:
+        model = torch.nn.DataParallel(ParallelWrapModel(model), device_ids=cfg.TRAIN.DEVICE)
+    else:
+        model = model.to(device_primary)
 
     # %% DATALOADER
     train_set = MultitaskDetDataset(cfg, aug=aug_train, cache=False, mode='train', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
@@ -161,7 +183,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
                 draw.rectangle([(bb[0], bb[1]), (bb[2], bb[3])], outline="red", width=2)
             img_pil.save(str(dpath_output_aug / f'aug_train_example_{ii}.jpg'))
 
-    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn, shuffle=True, pin_memory=True)
+    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn, shuffle=True, pin_memory=True, prefetch_factor=2)
     val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn)
 
     # %% OPTIMIZER
@@ -205,17 +227,17 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     for epoch in range(cfg.TRAIN.MAX_EPOCH):
         _logprint(f'Starting epoch {epoch} / {cfg.TRAIN.MAX_EPOCH} .. [n_iterations={len(train_loader)}]')
         if lr_name.startswith("cyclic"): # or opt_name.lower() == "adamw":
-            train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+            train_one_epoch(model, optimizer, scheduler, train_loader, device_primary, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
         else:
             if isinstance(scheduler, torch.optim.lr_scheduler.StepLR):
-                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device_primary, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             else:
-                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device_primary, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             scheduler.step()
 
         if (cfg.VAL.N_FREQ < 1e7) and (epoch % cfg.VAL.N_FREQ == 0):
             _logprint(f'Validating.. [n_iterations={len(val_loader)} x {cfg.VAL.N_REP_EPOCHS}]')
-            eval, eval_single_class, accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = evaluate_one_epoch(model, val_loader, device, n_epochs=cfg.VAL.N_REP_EPOCHS, score_threshold=idict.score_threshold)
+            eval, eval_single_class, accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = evaluate_one_epoch(model, val_loader, device_primary, n_epochs=cfg.VAL.N_REP_EPOCHS, score_threshold=idict.score_threshold)
             writer.add_scalar('AP', eval.stats[0], epoch)  # Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ]
             writer.add_scalar('AP50', eval.stats[1], epoch)  # Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ]
             writer.add_scalar('AR', eval.stats[8], epoch)  # Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ]
