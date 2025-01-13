@@ -178,7 +178,7 @@ def get_confusion_matrix_for_main_task(dt_ds, gt_ds, iou_threshold=0.5):
 
 # %% EVALUATE ONE EPOCH
 @torch.no_grad()
-def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0):
+def evaluate_one_epoch(model, data_loader, device_primary, n_epochs=1, score_threshold=0):
     model.eval()
     epoch_gt_ds = {'images': [], 'categories': [], 'annotations': []}
     epoch_dt_ds = {'images': [], 'categories': [], 'annotations': []}
@@ -188,10 +188,15 @@ def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0
     ann_dt_id = 1
     for epoch in range(n_epochs):
         for images, targets in data_loader:
-            if device != torch.device("cpu"):
-                torch.cuda.synchronize(device)
+            if device_primary != torch.device("cpu"):
+                torch.cuda.synchronize(device_primary)
 
-            images = list(_.to(device) for _ in images)
+            images = list(_.to(device_primary) for _ in images)
+
+            if isinstance(model, torch.nn.DataParallel):
+                # Convert images into a single tensor so that DataParallel can split it across GPUs
+                images = torch.stack(images).to(device_primary)  # Shape: [batch_size, 3, H, W]
+
             outputs = model(images)
             outputs = [{k: v.to(torch.device("cpu")) for k, v in _.items()} for _ in outputs]
 
