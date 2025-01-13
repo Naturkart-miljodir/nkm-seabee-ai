@@ -121,9 +121,14 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             super().__init__()
             self.model = model
 
-        def forward(self, images, targets):
+        def forward(self, images, targets=None):
             images = [images[i] for i in range(images.size(0))]  # Turn images (back) into a list of tensors
-            return self.model(images, targets)  # Call the underlying model's forward method
+
+            # Call the underlying model
+            if targets is not None:
+                return self.model(images, targets)
+            else:
+                return self.model(images)
 
         def __getattr__(self, name):
             # Avoid recursion when accessing `model`
