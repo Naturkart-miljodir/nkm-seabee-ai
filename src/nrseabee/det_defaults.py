@@ -87,7 +87,7 @@ _C.VAL.SKIP_EMPTY = False  # Whether to skip images without annotation
 
 # %% TEST
 _C.TEST = CN()
-_C.TEST.DEVICE = [1]  # See TRAIN.DEVICE
+_C.TEST.DEVICE = "cuda:1"
 # _C.TEST.SIZE = [-1, -1]  # NOT IN USE: Uses full sub-images during inference
 # _C.TEST.BATCH_SIZE = 1  # NOT IN USE: Handled interiorly by inference algorithm
 # _C.TEST.THRSH = 0.25  # NOT IN USE: Set using user-input config
