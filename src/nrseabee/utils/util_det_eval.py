@@ -180,6 +180,7 @@ def get_confusion_matrix_for_main_task(dt_ds, gt_ds, iou_threshold=0.5):
 @torch.no_grad()
 def evaluate_one_epoch(model, data_loader, device_primary, n_epochs=1, score_threshold=0):
     model.eval()
+    torch.cuda.empty_cache()
     epoch_gt_ds = {'images': [], 'categories': [], 'annotations': []}
     epoch_dt_ds = {'images': [], 'categories': [], 'annotations': []}
 
@@ -187,21 +188,19 @@ def evaluate_one_epoch(model, data_loader, device_primary, n_epochs=1, score_thr
     ann_gt_id = 1
     ann_dt_id = 1
     for epoch in range(n_epochs):
-        for images, targets in data_loader:
-            if device_primary != torch.device("cpu"):
-                torch.cuda.synchronize(device_primary)
-
-            images = list(_.to(device_primary) for _ in images)
+        for images_cpu, targets in data_loader:
 
             if isinstance(model, torch.nn.DataParallel):
                 # Convert images into a single tensor so that DataParallel can split it across GPUs
-                images = torch.stack(images).to(device_primary)  # Shape: [batch_size, 3, H, W]
+                images = torch.stack(images_cpu).to(device_primary)  # Shape: [batch_size, 3, H, W]
+            else:
+                images = list(_.to(device_primary) for _ in images_cpu)
 
             outputs = model(images)
             outputs = [{k: v.to(torch.device("cpu")) for k, v in _.items()} for _ in outputs]
 
             # Convert the outputs to COCO-(like)-format
-            batch_gt_ds, ann_gt_id = convert_to_batch_ds(images, targets, i_sample, ann_id=ann_gt_id)
+            batch_gt_ds, ann_gt_id = convert_to_batch_ds(images_cpu, targets, i_sample, ann_id=ann_gt_id)
             batch_dt_ds, ann_dt_id = load_output_to_batch_ds(batch_gt_ds, outputs, i_sample, sc_thrsh=score_threshold, ann_id=ann_dt_id)
             i_sample += len(targets)
 

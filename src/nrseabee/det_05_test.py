@@ -115,18 +115,20 @@ def test_model(fpath_model, dpath_result, idict, cfg):
         time_inference += time.time() - tic_infer
 
         for output in outputs:
-            ids = output['scores'] > score_threshold
+            ids = output['objectness_scores'] > score_threshold  # Use objectness scores for filtering
+            # ids = output['scores'] > score_threshold  # ... or use the class scores
             if torch.any(ids):
                 boxes = output["boxes"][ids].cpu().numpy()  # x1y1x2y2
                 labels = output['labels'][ids].tolist()
                 scores = output['scores'][ids].tolist()
+                objectness_scores = output['objectness_scores'][ids].tolist()
 
                 if 'scores_subtasks' in output:
                     scores_subtasks = output['scores_subtasks'][ids].clone().detach()
                 else:
                     scores_subtasks = torch.zeros([len(labels), 0])
 
-                for box, label, score, subtask_scores in zip(boxes, labels, scores, scores_subtasks):
+                for box, label, score, subtask_scores, objectness_score in zip(boxes, labels, scores, scores_subtasks, objectness_scores):
                     # Filter boxes having a center point outside the [non-overlapping, central] tile
                     c_center = (box[0] + box[2]) / 2
                     r_center = (box[1] + box[3]) / 2
@@ -138,7 +140,8 @@ def test_model(fpath_model, dpath_result, idict, cfg):
                         'bbox': [float(v) for v in [box[0], box[1], box[2] - box[0], box[3] - box[1]]],
                         'category_id': label,
                         'image_id': image_id,
-                        'score': score
+                        'score': score,
+                        'objectness_score': objectness_score
                     }
                     # Add the labels and scores of possible sub-tasks
                     labels_sub_pred = [torch.argmax(scores).item() for scores in torch.split(subtask_scores, n_classes_per_sub_task)]

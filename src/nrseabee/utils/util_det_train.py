@@ -30,7 +30,7 @@ def train_one_epoch(model, optimizer, scheduler, data_loader, device_primary, ep
                 loss_dict[key] *= loss_scalings_dict[key]
         loss = sum(loss for loss in loss_dict.values())
         if loss.numel() > 1:
-            loss = loss.sum()  # Reduce across all GPUs
+            loss = loss.mean()  # Reduce across all GPUs
 
         assert math.isfinite(loss), f"Loss is {loss}, stopping training"
 
@@ -91,7 +91,7 @@ def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, dev
                 loss_dict[key] *= loss_scalings_dict[key]
         loss = sum(loss for loss in loss_dict.values())
         if loss.numel() > 1:
-            loss = loss.sum()  # Reduce across all GPUs
+            loss = loss.mean()  # Reduce across all GPUs
 
         assert math.isfinite(loss), f"Loss is {loss}, stopping training"
 
