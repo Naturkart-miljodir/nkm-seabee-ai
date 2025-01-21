@@ -190,13 +190,14 @@ def evaluate_one_epoch(model, data_loader, device_primary, n_epochs=1, score_thr
     for epoch in range(n_epochs):
         for images_cpu, targets in data_loader:
 
-            if isinstance(model, torch.nn.DataParallel):
-                # Convert images into a single tensor so that DataParallel can split it across GPUs
-                images = torch.stack(images_cpu).to(device_primary)  # Shape: [batch_size, 3, H, W]
-            else:
-                images = list(_.to(device_primary) for _ in images_cpu)
+            images = list(_.to(device_primary) for _ in images_cpu)
 
-            outputs = model(images)
+            if isinstance(model, torch.nn.DataParallel):
+                # NOTE: The DataParallel wrapper is not handling the non-tensor outputs correctly -> single GPU inference!
+                outputs = model.module(images)
+            else:
+                outputs = model(images)
+
             outputs = [{k: v.to(torch.device("cpu")) for k, v in _.items()} for _ in outputs]
 
             # Convert the outputs to COCO-(like)-format

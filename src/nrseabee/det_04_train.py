@@ -104,12 +104,31 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     class_subtask_names = [subtask_str.split(':')[0] for subtask_str in cfg.DATASET.CLASSES_SUBTASKS]
     class_subtask_name_to_classes = {subtask_str.split(':')[0]: subtask_str.split(':')[1].split(',') for subtask_str in cfg.DATASET.CLASSES_SUBTASKS}
 
+    train_set = MultitaskDetDataset(cfg, aug=aug_train, cache=False, mode='train', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
+    if cfg.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS:
+        class_frequencies = train_set.get_class_frequencies()
+        _logprint(f'Class frequencies:')
+        _logprint(str(class_frequencies))
+        max_class_id = max(class_frequencies.keys())
+        frequencies_array = np.zeros(max_class_id + 1, dtype=np.float32)
+        for class_id, count in class_frequencies.items():
+            frequencies_array[class_id] = count  # Use class_id directly as the index
+        frequencies_array += 0.05 * np.sum(frequencies_array)  # Add 5% of the total count to all classes as a dampening factor
+        class_weights = 1 / frequencies_array
+        class_weights = class_weights / np.sum(class_weights)  # Make weights sum to 1
+        class_weights[0] = 1/(len(class_frequencies)+1)  # Set the background class to have a weight equal to 1/(n_classes+1)
+        class_weights = class_weights / np.sum(class_weights)  # Make weights sum to 1
+        _logprint(f'Final class weights:')
+        _logprint(str(class_weights))
+    else:
+        class_weights = None
+
     # Create a model with the extended, multi-task-handling RoiHeads
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
     if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
-        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
+        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE), class_weights=class_weights)
     else:
-        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
+        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE), class_weights=class_weights)
 
     if cfg.INITIAL_MODEL and not cfg.INITIAL_MODEL.lower() == 'none':
         state_dict, meta, model_cfg = load_model(cfg.INITIAL_MODEL)
@@ -122,7 +141,8 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             self.model = model
 
         def forward(self, images, targets=None):
-            images = [images[i] for i in range(images.size(0))]  # Turn images (back) into a list of tensors
+            if not isinstance(images, list):
+                images = [images[i] for i in range(images.size(0))]  # Turn images (back) into a list of tensors
 
             # Call the underlying model
             if targets is not None:
@@ -143,9 +163,6 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
         model = torch.nn.DataParallel(ParallelWrapModel(model), device_ids=cfg.TRAIN.DEVICE)
     else:
         model = model.to(device_primary)
-
-    # %% DATALOADER
-    train_set = MultitaskDetDataset(cfg, aug=aug_train, cache=False, mode='train', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
 
     # Do some .json-config consistency checks | TODO: Consider doing this for the validation data as well
     cfg.DATASET.CLASSES = [str(c) for c in cfg.DATASET.CLASSES]  # Ensuring that labels are treated as strings
@@ -188,6 +205,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
                 draw.rectangle([(bb[0], bb[1]), (bb[2], bb[3])], outline="red", width=2)
             img_pil.save(str(dpath_output_aug / f'aug_train_example_{ii}.jpg'))
 
+    # %% DATALOADER
     train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn, shuffle=True, pin_memory=True, prefetch_factor=2)
     val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn)
 
@@ -254,7 +272,10 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
 
             if eval.stats[1] > best_AP50:  # Uses AP50 as exact placing is less important for our case
                 # TODO: Replace singly best AP on val set with a somehow smoothed variant
-                save_model(dpath_output / 'model_best.zip', model.state_dict(), dict(), cfg)
+                if isinstance(model, torch.nn.DataParallel):
+                    save_model(dpath_output / 'model_best.zip', model.module.state_dict(), dict(), cfg)  # Skip wrapper
+                else:
+                    save_model(dpath_output / 'model_best.zip', model.state_dict(), dict(), cfg)
                 _logprint(f'Best model (lowest AP50 on validation set) updated @epoch-{epoch}: ' + str(dpath_output) + '/model_best.zip')
                 best_AP50 = eval.stats[1]
 

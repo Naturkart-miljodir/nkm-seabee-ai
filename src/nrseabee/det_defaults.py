@@ -76,11 +76,12 @@ _C.TRAIN.SAVE_FREQ = 10  # [epoch] Save every n-th epoch
 _C.TRAIN.LOSS_SCALINGS_DICT = None  # E.g. ['loss_objectness::::10'] will scale the loss_objectness by a factor of 10
 _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to None to disable
 _C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
+_C.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS = False  # Whether to use class frequency weighted focal loss [actually 5% "dampened" weights]
 
 # %% VAL
 _C.VAL = CN()
 _C.VAL.SIZE = [-1, -1]  # Currently not in use; simply uses that specified under TRAIN
-_C.VAL.BATCH_SIZE = 1
+_C.VAL.BATCH_SIZE = 3  # NOTE: Single-GPU inference because of issue with the DataParallel wrapper!
 _C.VAL.N_FREQ = 1  # Controls evaluation per N epoch, if 0, no evaluation is done; 1 for every epoch
 _C.VAL.N_REP_EPOCHS = 10  # Do repeat the val set this number of times before reporting aggregated metrics [cf. cropping during validation]
 _C.VAL.SKIP_EMPTY = False  # Whether to skip images without annotation

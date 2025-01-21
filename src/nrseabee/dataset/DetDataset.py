@@ -15,6 +15,7 @@ from tabulate import tabulate
 import torch
 from torch.utils.data import Dataset
 import torchvision.transforms as T
+from collections import Counter
 
 
 # %% FUNC
@@ -210,6 +211,21 @@ class BaseDetDataset(Dataset):
 
         self.dataset_dicts = dataset_dicts
         self.n_imgs = len(self.dataset_dicts)
+
+    def get_class_frequencies(self):
+        """
+        Compute the number of examples for each class.
+
+        Returns:
+            dict: A dictionary where keys are `category_id` and values are the number of examples.
+        """
+        class_counts = Counter()
+        for record in self.dataset_dicts:
+            for annotation in record["annotations"]:
+                class_counts[annotation["category_id"]] += 1
+
+        # Convert to a dictionary with sorted keys for clarity
+        return dict(sorted(class_counts.items()))
 
 
 class DetDataset(BaseDetDataset):
