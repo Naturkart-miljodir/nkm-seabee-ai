@@ -394,7 +394,7 @@ class MyMultitaskRoIHeads(RoIHeads):
             labels.append(labels_in_image)
         return matched_idxs, labels
 
-def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, class_weights, use_batched_nms=False):
+def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, class_weights=None, use_batched_nms=False):
     # Create a model with the extended, multi-task-handling RoiHeads
     model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(weights='DEFAULT', trainable_backbone_layers=5, min_size=min_size, max_size=max_size, rpn_pre_nms_top_n_test=2000, rpn_post_nms_top_n_test=1000)
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
@@ -402,7 +402,7 @@ def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_tas
     model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent, class_weights=class_weights)
     return model
 
-def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, class_weights, use_batched_nms=False):
+def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, class_weights=None, use_batched_nms=False):
     # Create a model with the extended, multi-task-handling RoiHeads
     from torchvision.models.detection import FasterRCNN
     from torchvision.models.detection.backbone_utils import resnet_fpn_backbone

@@ -284,7 +284,10 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             _logprint('saved:' + str(dpath_output) + f'/model_epoch_{epoch}.zip')
 
         # Always update the model_current.zip file
-        save_model(dpath_output / 'model_current.zip', model.state_dict(), dict(), cfg)
+        if isinstance(model, torch.nn.DataParallel):
+            save_model(dpath_output / 'model_current.zip', model.module.state_dict(), dict(), cfg)  # Skip wrapper
+        else:
+            save_model(dpath_output / 'model_current.zip', model.state_dict(), dict(), cfg)
         _logprint('saved:' + str(dpath_output) + '/model_current.zip')
 
     if best_AP50 >= 0:
