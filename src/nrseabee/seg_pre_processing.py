@@ -84,44 +84,6 @@ def create_annotation_meta(annotations_sets, dataset, name_levels, code_levels):
     anno_meta["codes"] = [int(code) for code in codes]
     anno_meta["classes"] = all_annotations[name_levels][dataset.class_attr].drop_duplicates().tolist() 
 
-    # for i, name_level in enumerate(name_levels):
-    #     names = np.asarray([val for val in unique_names[name_level] if val != None])
-    #     anno_meta[name_level] = np.sort(np.unique(names)).tolist()
-
-    # anno_meta["unique_names"] = unique_names
-    
-    # unique_codes = unique_names.copy()
-    # for k, name_level in enumerate(name_levels[0:-1]):
-    #     for i, class_name in enumerate(anno_meta[name_levels[k]]):
-    #         class_code = anno_meta[code_levels[k]][i]
-    #         unique_codes.replace({name_levels[k]: class_name}, str(10 + i), inplace=True)
-    #         indices = unique_names.index[unique_names[name_levels[k]] == class_name].tolist()
-            
-    #         unique_names_next_lev = unique_names.loc[indices, name_levels[k+1]].drop_duplicates()
-    #         unique_names_next_list = [val for val in unique_names_next_lev if val != None]
-
-    #         for ii, class_name_lext_lev in enumerate(unique_names_next_list):
-    #             ind = unique_names_next_lev[unique_names_next_lev == class_name_lext_lev].index
-    #             unique_codes.replace({name_levels[k+1]:class_name_lext_lev}, 
-    #                                  unique_codes[name_levels[k]][indices[0]] + str(10 + ii), 
-    #                                  inplace=True)
-
-    # anno_meta["unique_codes"] = unique_codes
-
-    # # Convert codes to integers
-    # for name_level in name_levels:
-    #     unique_codes[name_level] = pd.to_numeric(unique_codes[name_level], 
-    #                                              errors='coerce').astype("Int64")
-
-    # anno_meta["codes"] = unique_codes[dataset.class_attr].drop_duplicates().tolist()
-    # anno_meta["classes"] = unique_names[dataset.class_attr].drop_duplicates().tolist()
-
-    # # Sort the codes and classes with respect to the codes
-    # sort_index = [i for i, x in sorted(enumerate(anno_meta["codes"]), 
-    #                                    key=lambda x: x[1])]
-    # anno_meta["codes"] = [anno_meta["codes"][i] for i in sort_index]
-    # anno_meta["classes"] = [anno_meta["classes"][i] for i in sort_index]
-
     # Make class-code dictionary
     class_codes_dict = dict(zip(anno_meta["classes"], 
                                 anno_meta["codes"]))
@@ -154,32 +116,6 @@ def create_annotation_mask(
     anno_mask = mask.astype(np.uint8)
 
     return anno_mask
-
-
-# def get_image_meta(dataset):
-#     images = dataset.images
-#     resolutions = []
-#     for img_i in images.keys():
-#         # img_0 = [i for i in images.keys()][0]
-#         img_path = Path(dataset.root) / images[img_i].image_path
-#         with rasterio.open(img_path, "r") as src:
-#             profile = src.profile
-#             n_bands = src.count
-#             crs = src.crs
-#             transform = src.transform
-#             nodata = src.nodata
-
-#         assert nodata != None, f"Image {img_i} does not have a nodata value"
-
-#         image_meta = {"profile": profile, "crs": crs, 
-#                     "transform": transform, "n_bands": n_bands,
-#                     "nodata": nodata}
-#         resolutions.append(image_meta["profile"]["transform"][0])
-#     resolutions = np.array(resolutions)
-
-#     assert (resolutions.max() - resolutions.min() < 1e-5), \
-#            f"Resolutions of images in dataset are {resolutions}, and not equal"
-#     return image_meta
 
 def check_and_extract_datasets_meta(datasets, max_res_diff):
     img_resolutions = []
