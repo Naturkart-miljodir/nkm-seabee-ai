@@ -44,7 +44,7 @@ class MyMultitaskRoIHeads(RoIHeads):
         self.ignore_label_for_each_sub_task = kwargs.pop('ignore_label_for_each_sub_task')
         self.sub_tasks_main_class_dependent = kwargs.pop('sub_tasks_main_class_dependent')
         self.use_batched_nms = kwargs.pop('use_batched_nms') if 'use_batched_nms' in kwargs else False
-        self.class_weights = kwargs.pop('class_weights') if 'class_weights' in kwargs else None
+        # self.class_weights = kwargs.pop('class_weights') if 'class_weights' in kwargs else None
         needed_params_default = {'fg_iou_thresh': 0.5, 'bg_iou_thresh': 0.5, 'batch_size_per_image': 512, 'positive_fraction': 0.25, 'bbox_reg_weights': None, 'score_thresh': 0.05, 'nms_thresh': 0.5, 'detections_per_img': 1000}
         kwargs = {**needed_params_default, **kwargs}
         super(MyMultitaskRoIHeads, self).__init__(*args, **kwargs)
@@ -115,16 +115,16 @@ class MyMultitaskRoIHeads(RoIHeads):
                 raise ValueError("regression_targets cannot be None")
             labels_initial_task = [lab[:, 0] for lab in labels]
             loss_classifier, loss_box_reg = fastrcnn_loss(class_logits, box_regression, labels_initial_task, regression_targets)  # Note: Here using the labels from the initial (obligatory) task only
-            if self.class_weights is not None:
-                # NOTE: Overrides the CE loss with a class-weighted focal loss
-                alpha = torch.tensor(self.class_weights, dtype=torch.float32).to(class_logits.device)
-                gamma = 2.0
-                labs_tmp = torch.cat(labels_initial_task, dim=0)
-                CE_loss = nn.CrossEntropyLoss(reduction='none')(class_logits, labs_tmp)
-                pt = torch.exp(-CE_loss)  # Equivalent to softmax probability for true class
-                alpha_per_sample = alpha[labs_tmp]  # Get alpha values for each sample based on the true class labels
-                F_loss = alpha_per_sample * (1 - pt) ** gamma * CE_loss
-                loss_classifier = F_loss.mean()
+            # if self.class_weights is not None:
+            #     # NOTE: Overrides the CE loss with a class-weighted focal loss
+            #     alpha = torch.tensor(self.class_weights, dtype=torch.float32).to(class_logits.device)
+            #     gamma = 2.0
+            #     labs_tmp = torch.cat(labels_initial_task, dim=0)
+            #     CE_loss = nn.CrossEntropyLoss(reduction='none')(class_logits, labs_tmp)
+            #     pt = torch.exp(-CE_loss)  # Equivalent to softmax probability for true class
+            #     alpha_per_sample = alpha[labs_tmp]  # Get alpha values for each sample based on the true class labels
+            #     F_loss = alpha_per_sample * (1 - pt) ** gamma * CE_loss
+            #     loss_classifier = F_loss.mean()
 
             losses = {"loss_classifier": loss_classifier, "loss_box_reg": loss_box_reg}
 
@@ -394,15 +394,15 @@ class MyMultitaskRoIHeads(RoIHeads):
             labels.append(labels_in_image)
         return matched_idxs, labels
 
-def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, class_weights=None, use_batched_nms=False):
+def create_fasterrcnn_resnet50_fpn_v2_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, use_batched_nms=False):
     # Create a model with the extended, multi-task-handling RoiHeads
     model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(weights='DEFAULT', trainable_backbone_layers=5, min_size=min_size, max_size=max_size, rpn_pre_nms_top_n_test=2000, rpn_post_nms_top_n_test=1000)
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
     old_head = model.roi_heads
-    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent, class_weights=class_weights)
+    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent)
     return model
 
-def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, class_weights=None, use_batched_nms=False):
+def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task, ignore_label_for_each_sub_task, sub_tasks_main_class_dependent, min_size, max_size, use_batched_nms=False):
     # Create a model with the extended, multi-task-handling RoiHeads
     from torchvision.models.detection import FasterRCNN
     from torchvision.models.detection.backbone_utils import resnet_fpn_backbone
@@ -435,7 +435,7 @@ def create_fasterrcnn_resnet101_fpn_multitask(n_classes, n_classes_per_sub_task,
 
     # model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, n_classes+1)
     old_head = model.roi_heads
-    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent, class_weights=class_weights)
+    model.roi_heads = MyMultitaskRoIHeads(box_roi_pool=old_head.box_roi_pool, box_head=old_head.box_head, box_predictor=old_head.box_predictor, detections_per_img=1000, n_classes_per_sub_task=n_classes_per_sub_task, ignore_label_for_each_sub_task=ignore_label_for_each_sub_task, use_batched_nms=use_batched_nms, sub_tasks_main_class_dependent=sub_tasks_main_class_dependent)
 
     return model
 

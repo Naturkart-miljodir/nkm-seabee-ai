@@ -1,7 +1,6 @@
 # %% LIB
 # ref: https://github.com/facebookresearch/detectron2/issues/1885 
 from typing import List, MutableMapping, Sequence, Callable, Optional
-import itertools
 from math import ceil
 from collections import defaultdict
 import warnings
@@ -9,13 +8,12 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from matplotlib import pyplot as plt
-from tabulate import tabulate
 
 import torch
 from torch.utils.data import Dataset
 import torchvision.transforms as T
-from collections import Counter
+from torch.utils.data import Sampler
+import random
 
 
 # %% FUNC
@@ -82,6 +80,43 @@ def _apply_exif_orientation(image):
     if method is not None:
         return image.transpose(method)
     return image
+
+
+class WeightedSampler(Sampler):
+    def __init__(self, dataset):
+        """
+        Weighted sampler for a dataset.
+        Args:
+            dataset (Dataset): The dataset object with class indices and weights.
+        """
+        self.dataset = dataset
+        self.class_weights = dataset.class_weights
+
+    def __iter__(self):
+        """
+        Generate balanced indices for the dataset using class weights.
+        """
+        indices = []
+        for _ in range(len(self.dataset.dataset_dicts)):
+            # Randomly choose a class or background based on weights
+            class_choice = random.choices(
+                list(self.class_weights.keys()),
+                weights=list(self.class_weights.values()),
+                k=1
+            )[0]
+
+            # Sample an index for the chosen class or background
+            if class_choice == 'background':
+                indices.append(random.choice(self.dataset.no_object_indices))
+            else:
+                indices.append(random.choice(self.dataset.class_indices[class_choice]))
+        return iter(indices)
+
+    def __len__(self):
+        """
+        Return the total number of samples.
+        """
+        return len(self.dataset.dataset_dicts)
 
 
 # %% BASE DATASET
@@ -156,6 +191,20 @@ class BaseDetDataset(Dataset):
 
         self.make_dataset_dicts()
 
+        self.object_indices = []  # Indices of images with objects
+        self.no_object_indices = []  # Indices of images without objects
+        self.class_indices = defaultdict(list)  # Indices grouped by object classes
+
+        # Iterate over dataset_dicts to populate these variables
+        for idx, dataset_dict in enumerate(self.dataset_dicts):
+            if len(dataset_dict["annotations"]) > 0:
+                self.object_indices.append(idx)  # Add to object indices
+                # Group images by their object classes
+                for ann in dataset_dict["annotations"]:
+                    self.class_indices[ann["category_id"]].append(idx)
+            else:
+                self.no_object_indices.append(idx)  # Add to no-object indices
+
     def make_dataset_dicts(self):
         print("creating dataset_dicts...")
         dataset_dicts = []
@@ -212,20 +261,28 @@ class BaseDetDataset(Dataset):
         self.dataset_dicts = dataset_dicts
         self.n_imgs = len(self.dataset_dicts)
 
-    def get_class_frequencies(self):
+    def compute_class_weights(self, alpha=1.0, fixed_background_p=-1):
         """
-        Compute the number of examples for each class.
-
-        Returns:
-            dict: A dictionary where keys are `category_id` and values are the number of examples.
+        Compute weights for each class and background using an alpha exponent.
+        Args:
+            alpha (float): Controls the degree of balancing.
+                          alpha=1.0 gives standard class-frequency weighted sampling,
+                          alpha=0 gives class-uniform sampling,
         """
-        class_counts = Counter()
-        for record in self.dataset_dicts:
-            for annotation in record["annotations"]:
-                class_counts[annotation["category_id"]] += 1
+        self.class_weights = {
+            class_id: (len(indices) / self.n_imgs) ** alpha
+            for class_id, indices in self.class_indices.items()
+        }
 
-        # Convert to a dictionary with sorted keys for clarity
-        return dict(sorted(class_counts.items()))
+        # Add background (no-object-images) weight
+        if fixed_background_p >= 0:
+            self.class_weights['background'] = sum(self.class_weights.values()) / (1/fixed_background_p - 1)
+        else:
+            self.class_weights['background'] = (len(self.no_object_indices) / self.n_imgs) ** alpha
+
+        # Normalize weights, as they do not naturally sum to one
+        total_weight = sum(self.class_weights.values())
+        self.class_weights = {class_id: weight / total_weight for class_id, weight in self.class_weights.items()}
 
 
 class DetDataset(BaseDetDataset):

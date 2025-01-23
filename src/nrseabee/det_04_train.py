@@ -12,7 +12,7 @@ import albumentations as A
 from yacs.config import CfgNode as CN
 
 from nrseabee.det_defaults import get_cfg_defaults
-from nrseabee.dataset.DetDataset import MultitaskDetDataset, collate_fn
+from nrseabee.dataset.DetDataset import MultitaskDetDataset, collate_fn, WeightedSampler
 from nrseabee.utils.util_io import save_model, export_model, load_model
 
 import shutil
@@ -105,30 +105,13 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     class_subtask_name_to_classes = {subtask_str.split(':')[0]: subtask_str.split(':')[1].split(',') for subtask_str in cfg.DATASET.CLASSES_SUBTASKS}
 
     train_set = MultitaskDetDataset(cfg, aug=aug_train, cache=False, mode='train', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
-    if cfg.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS:
-        class_frequencies = train_set.get_class_frequencies()
-        _logprint(f'Class frequencies:')
-        _logprint(str(class_frequencies))
-        max_class_id = max(class_frequencies.keys())
-        frequencies_array = np.zeros(max_class_id + 1, dtype=np.float32)
-        for class_id, count in class_frequencies.items():
-            frequencies_array[class_id] = count  # Use class_id directly as the index
-        frequencies_array += 0.05 * np.sum(frequencies_array)  # Add 5% of the total count to all classes as a dampening factor
-        class_weights = 1 / frequencies_array
-        class_weights = class_weights / np.sum(class_weights)  # Make weights sum to 1
-        class_weights[0] = 1/(len(class_frequencies)+1)  # Set the background class to have a weight equal to 1/(n_classes+1)
-        class_weights = class_weights / np.sum(class_weights)  # Make weights sum to 1
-        _logprint(f'Final class weights:')
-        _logprint(str(class_weights))
-    else:
-        class_weights = None
 
     # Create a model with the extended, multi-task-handling RoiHeads
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
     if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
-        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE), class_weights=class_weights)
+        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
     else:
-        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE), class_weights=class_weights)
+        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=np.min(cfg.TRAIN.SIZE), max_size=np.max(cfg.TRAIN.SIZE))
 
     if cfg.INITIAL_MODEL and not cfg.INITIAL_MODEL.lower() == 'none':
         state_dict, meta, model_cfg = load_model(cfg.INITIAL_MODEL)
@@ -206,7 +189,20 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             img_pil.save(str(dpath_output_aug / f'aug_train_example_{ii}.jpg'))
 
     # %% DATALOADER
-    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn, shuffle=True, pin_memory=True, prefetch_factor=2)
+    train_set.compute_class_weights(alpha=cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA)  # Compute class weights with an alpha exponent
+    _logprint(f'Class weights (using SAMPLING_CLASS_WEIGHT_ALPHA={cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA}):')
+    _logprint(str(train_set.class_weights))
+    print(f'(sum weights={np.sum(list(train_set.class_weights.values()))})')
+    train_sampler = WeightedSampler(train_set)
+    train_loader = torch.utils.data.DataLoader(
+        train_set,
+        batch_size=cfg.TRAIN.BATCH_SIZE,
+        sampler=train_sampler,  # Use the custom sampler
+        num_workers=cfg.NUM_WORKERS,
+        collate_fn=collate_fn,
+        pin_memory=True,
+        prefetch_factor=2
+    )
     val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn)
 
     # %% OPTIMIZER

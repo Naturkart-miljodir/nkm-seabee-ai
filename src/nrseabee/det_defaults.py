@@ -77,6 +77,7 @@ _C.TRAIN.LOSS_SCALINGS_DICT = None  # E.g. ['loss_objectness::::10'] will scale 
 _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to None to disable
 _C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
 _C.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS = False  # Whether to use class frequency weighted focal loss [actually 5% "dampened" weights]
+_C.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA = 0.5  # 0: Approx class-wise uniform sampling, 1: Approx class-frequency weighted sampling
 
 # %% VAL
 _C.VAL = CN()
