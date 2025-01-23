@@ -22,6 +22,7 @@ _C.DPATH_RESULTS = "/results"
 # Directory for pretrained models
 _C.DPATH_PRETRAINED = "/nr/bamjo/projects/SeaBee/pretrained_models/"
 _C.NAME_LEVELS = ["lev1_name", "lev2_name", "lev3_name"]
+_C.CODE_LEVELS = ["lev1_code", "lev2_code", "lev3_code"]
 
 _C.MINIO = CN()
 _C.MINIO.USE = False

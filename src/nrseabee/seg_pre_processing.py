@@ -37,8 +37,8 @@ def initalize_odict(idict, output_dataset):
 
 
 def create_area_mask(subareas, id, image_meta):
-    geom_area = [(shapes[1].geometry, shapes[1]["id"]) for shapes in
-                 subareas.iterrows() if shapes[1]["id"] == id]
+    geom_area = [(shapes[1].geometry, shapes[1]["subarea_id"]) for shapes in
+                 subareas.iterrows() if shapes[1]["subarea_id"] == id]
     bbox = geom_area[0][0].bounds
     xmin, ymin, xmax, ymax = bbox
     res = image_meta["resolution"]
@@ -62,7 +62,7 @@ def create_area_mask(subareas, id, image_meta):
     return area_mask, area_meta
 
 
-def create_annotation_meta(annotations_sets, dataset, name_levels):
+def create_annotation_meta(annotations_sets, dataset, name_levels, code_levels):
     """
     Create annotation meta data from multiple annotation sets
     """
@@ -73,46 +73,54 @@ def create_annotation_meta(annotations_sets, dataset, name_levels):
     all_annotations = gpd.GeoDataFrame([])
     for annotations in annotations_sets:
         all_annotations = pd.concat([all_annotations, 
-                                      annotations.drop_duplicates(subset=name_levels)[name_levels]],
+                                      annotations.drop_duplicates(
+                                          subset=name_levels+code_levels)[
+                                              name_levels+code_levels]],
                                       ignore_index=True)    
     unique_names = all_annotations.drop_duplicates(subset=name_levels)[name_levels]
-    
-    for i, name_level in enumerate(name_levels):
-        names = np.asarray([val for val in unique_names[name_level] if val != None])
-        anno_meta[name_level] = np.sort(np.unique(names)).tolist()
 
-    anno_meta["unique_names"] = unique_names
+    anno_meta = {}
+    codes = all_annotations[code_levels][dataset.code_attr].drop_duplicates().tolist()
+    anno_meta["codes"] = [int(code) for code in codes]
+    anno_meta["classes"] = all_annotations[name_levels][dataset.class_attr].drop_duplicates().tolist() 
+
+    # for i, name_level in enumerate(name_levels):
+    #     names = np.asarray([val for val in unique_names[name_level] if val != None])
+    #     anno_meta[name_level] = np.sort(np.unique(names)).tolist()
+
+    # anno_meta["unique_names"] = unique_names
     
-    unique_codes = unique_names.copy()
-    for k, name_level in enumerate(name_levels[0:-1]):
-        for i, class_name in enumerate(anno_meta[name_levels[k]]):
-            unique_codes.replace({name_levels[k]: class_name}, str(10 + i), inplace=True)
-            indices = unique_names.index[unique_names[name_levels[k]] == class_name].tolist()
+    # unique_codes = unique_names.copy()
+    # for k, name_level in enumerate(name_levels[0:-1]):
+    #     for i, class_name in enumerate(anno_meta[name_levels[k]]):
+    #         class_code = anno_meta[code_levels[k]][i]
+    #         unique_codes.replace({name_levels[k]: class_name}, str(10 + i), inplace=True)
+    #         indices = unique_names.index[unique_names[name_levels[k]] == class_name].tolist()
             
-            unique_names_next_lev = unique_names.loc[indices, name_levels[k+1]].drop_duplicates()
-            unique_names_next_list = [val for val in unique_names_next_lev if val != None]
+    #         unique_names_next_lev = unique_names.loc[indices, name_levels[k+1]].drop_duplicates()
+    #         unique_names_next_list = [val for val in unique_names_next_lev if val != None]
 
-            for ii, class_name_lext_lev in enumerate(unique_names_next_list):
-                ind = unique_names_next_lev[unique_names_next_lev == class_name_lext_lev].index
-                unique_codes.replace({name_levels[k+1]:class_name_lext_lev}, 
-                                     unique_codes[name_levels[k]][indices[0]] + str(10 + ii), 
-                                     inplace=True)
+    #         for ii, class_name_lext_lev in enumerate(unique_names_next_list):
+    #             ind = unique_names_next_lev[unique_names_next_lev == class_name_lext_lev].index
+    #             unique_codes.replace({name_levels[k+1]:class_name_lext_lev}, 
+    #                                  unique_codes[name_levels[k]][indices[0]] + str(10 + ii), 
+    #                                  inplace=True)
 
-    anno_meta["unique_codes"] = unique_codes
+    # anno_meta["unique_codes"] = unique_codes
 
-    # Convert codes to integers
-    for name_level in name_levels:
-        unique_codes[name_level] = pd.to_numeric(unique_codes[name_level], 
-                                                 errors='coerce').astype("Int64")
+    # # Convert codes to integers
+    # for name_level in name_levels:
+    #     unique_codes[name_level] = pd.to_numeric(unique_codes[name_level], 
+    #                                              errors='coerce').astype("Int64")
 
-    anno_meta["codes"] = unique_codes[dataset.class_attr].drop_duplicates().tolist()
-    anno_meta["classes"] = unique_names[dataset.class_attr].drop_duplicates().tolist()
+    # anno_meta["codes"] = unique_codes[dataset.class_attr].drop_duplicates().tolist()
+    # anno_meta["classes"] = unique_names[dataset.class_attr].drop_duplicates().tolist()
 
-    # Sort the codes and classes with respect to the codes
-    sort_index = [i for i, x in sorted(enumerate(anno_meta["codes"]), 
-                                       key=lambda x: x[1])]
-    anno_meta["codes"] = [anno_meta["codes"][i] for i in sort_index]
-    anno_meta["classes"] = [anno_meta["classes"][i] for i in sort_index]
+    # # Sort the codes and classes with respect to the codes
+    # sort_index = [i for i, x in sorted(enumerate(anno_meta["codes"]), 
+    #                                    key=lambda x: x[1])]
+    # anno_meta["codes"] = [anno_meta["codes"][i] for i in sort_index]
+    # anno_meta["classes"] = [anno_meta["classes"][i] for i in sort_index]
 
     # Make class-code dictionary
     class_codes_dict = dict(zip(anno_meta["classes"], 
@@ -179,6 +187,7 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
     img_crs = []
     img_nodata = []
     image_metas = {}
+    dataset_names = []
     for dataset_name, dataset in datasets.items():
         images = dataset.images
         for img_i in images.keys():
@@ -200,13 +209,22 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
             img_crs.append(int(crs['init'].lstrip('epsg:')))
             img_nodata.append(nodata)
             image_metas[dataset_name] = image_meta
+            dataset_names.append(dataset_name)
     img_resolutions = np.array(img_resolutions)
     img_bands = np.array(img_bands)
     img_crs = np.array(img_crs)
     img_nodata = np.array(img_nodata)
+    dataset_names = np.array(dataset_names)
 
-    assert (img_resolutions.max()/img_resolutions.min() < max_res_diff), \
-        f"Resolutions of images in dataset are {img_resolutions}, and not equal"
+    # assert (img_resolutions.max()/img_resolutions.min() < max_res_diff), \
+    #     f"Resolutions of images in {dataset_names} are {img_resolutions}, and not equal"
+    max_ratio = img_resolutions.max() / img_resolutions.min()
+    if max_ratio >= max_res_diff:
+        error_message = f"Resolutions of images have a ratio of {max_ratio}, which exceeds the maximum allowed ratio of {max_res_diff}.\n"
+        error_message += "Individual dataset resolutions:\n"
+        for dataset_name, resolution in zip(dataset_names, img_resolutions):
+            error_message += f"- {dataset_name}: {resolution}\n"
+        raise AssertionError(error_message)
     assert (img_bands.max() - img_bands.min() == 0), \
         f"Number of image bands in dataset are {img_bands}, and not equal"
     assert (np.any(img_crs == img_crs[0])), \
@@ -258,7 +276,7 @@ def pre_process(idict, cfg):
 
     if "annotations" in dataset.keys():
         odict = pre_process_annotation(idict, cfg)
-    elif "datasets" in dataset.keys() and len(dataset.datasets) > 1:
+    elif "datasets" in dataset.keys() and len(dataset.datasets) >= 1:
         assert (
             "annotations" in dataset.datasets[list(dataset.datasets.keys())[0]].keys()
         ), "No annotations found in multiple dataset configuration. Please provide annotations for each"
@@ -279,6 +297,7 @@ def pre_process_annotation(idict, cfg):
 
     # Class name levels
     name_levels = cfg.NAME_LEVELS
+    code_levels = cfg.CODE_LEVELS
     max_res_diff = cfg.DATASET.MAX_RES_DIFF
 
     # Paths
@@ -310,7 +329,10 @@ def pre_process_annotation(idict, cfg):
         annotations_sets.append(_annotations)
 
     # get annotation meta for all datasets
-    anno_meta = create_annotation_meta(annotations_sets, dataset_cfg, name_levels)
+    anno_meta = create_annotation_meta(annotations_sets, 
+                                       dataset_cfg, 
+                                       name_levels, 
+                                       code_levels)
     break_points = []
 
     # get random samples from the dataset
@@ -352,13 +374,14 @@ def pre_process_annotation(idict, cfg):
         #     "nodata", image_meta["nodata"]
         # )  # TODO remove? or make it write to parent dataset yml
 
-        main_path = dataset.root
-        gpkg_file = Path(main_path) / dataset.annotations
+        _main_path = dataset.root
+        _gpkg_file = Path(_main_path) / dataset.annotations
         _layers = fiona.listlayers(_gpkg_file)
         _subarea_name = [layer for layer in _layers if dataset_cfg.area_attr in layer][0]
-        subareas = gpd.read_file(gpkg_file, layer=_subarea_name)
+        subareas = gpd.read_file(_gpkg_file, layer=_subarea_name)
         subareas = subareas.to_crs(_image_meta["crs"])
-        subareas_indices = subareas["id"].unique()
+        subareas.columns = [col.lower() for col in subareas.columns]
+        subareas_indices = subareas["subarea_id"].unique()
 
         for id_subarea in subareas_indices:
             area_mask, area_meta = create_area_mask(subareas, id_subarea, _image_meta)
