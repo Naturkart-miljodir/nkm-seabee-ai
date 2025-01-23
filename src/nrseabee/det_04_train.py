@@ -189,10 +189,10 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             img_pil.save(str(dpath_output_aug / f'aug_train_example_{ii}.jpg'))
 
     # %% DATALOADER
-    train_set.compute_class_weights(alpha=cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA)  # Compute class weights with an alpha exponent
-    _logprint(f'Class weights (using SAMPLING_CLASS_WEIGHT_ALPHA={cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA}):')
+    train_set.compute_class_weights(alpha=cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA, fixed_background_p=cfg.TRAIN.SAMPLING_FIXED_BACKGROUND_P)  # Compute class weights with an alpha exponent
+    _logprint(f'Class weights (using SAMPLING_CLASS_WEIGHT_ALPHA={cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA}) and SAMPLING_FIXED_BACKGROUND_P={cfg.TRAIN.SAMPLING_FIXED_BACKGROUND_P}):')
     _logprint(str(train_set.class_weights))
-    print(f'(sum weights={np.sum(list(train_set.class_weights.values()))})')
+    print(f'(sum class-weights={np.sum(list(train_set.class_weights.values()))})')
     train_sampler = WeightedSampler(train_set)
     train_loader = torch.utils.data.DataLoader(
         train_set,

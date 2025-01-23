@@ -78,6 +78,7 @@ _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to Non
 _C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
 _C.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS = False  # Whether to use class frequency weighted focal loss [actually 5% "dampened" weights]
 _C.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA = 0.5  # 0: Approx class-wise uniform sampling, 1: Approx class-frequency weighted sampling
+_C.TRAIN.SAMPLING_FIXED_BACKGROUND_P = -1.0  # If > 0, use fixed background probability [0,1) for sampling
 
 # %% VAL
 _C.VAL = CN()

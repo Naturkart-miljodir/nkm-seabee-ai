@@ -34,6 +34,13 @@ def test_model(fpath_model, dpath_result, idict, cfg):
 
     # Load specified model from file, including meta info and the model_cfg
     state_dict, meta, model_cfg = util_io.load_model(fpath_model, map_location=device)
+    if "module.model." in state_dict.keys():
+        print(' WARNING: DataParallel wrapper found in stored file (found "module.model." in state_dict keys), so renaming the keys.')
+        state_dict = {key.replace("module.model.", ""): value for key, value in state_dict.items()}
+
+    if any(key.startswith("model.") for key in state_dict.keys()):
+        print(' WARNING: Found "model.*" in state_dict keys, so renaming them.')
+        state_dict = {key.replace("model.", ""): value for key, value in state_dict.items()}
 
     gt_annotations_provided = 'csv' in idict.dataset.annotations
     # TODO: If we have ground truth, ensure that classes and classes_subtasks match those found in the model_cfg!
