@@ -61,12 +61,17 @@ def test_model(fpath_model, dpath_result, idict, cfg):
     class_subtask_name_to_classes = {subtask_str.split(':')[0]: subtask_str.split(':')[1].split(',') for subtask_str in cfg.DATASET.CLASSES_SUBTASKS}
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
 
+    test_time_ignore_classes = cfg.TEST.get("IGNORE_CLASSES", [])
+    if test_time_ignore_classes:
+        ignored_class_names = [cfg.DATASET.CLASSES[i - 1] for i in test_time_ignore_classes]
+        print(f" NOTE: Ignoring classes: {test_time_ignore_classes} | {ignored_class_names}")
+
     # %% MODEL
     # Create a model with the extended, multi-task-handling RoiHeads ..
     if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
-        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+        model = create_fasterrcnn_resnet50_fpn_v2_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms, test_time_ignore_classes=test_time_ignore_classes)  # Note that min_size/max_size will be overwritten
     else:
-        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms)  # Note that min_size/max_size will be overwritten
+        model = create_fasterrcnn_resnet101_fpn_multitask(len(cfg.DATASET.CLASSES), n_classes_per_sub_task, cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK, cfg.DATASET.SUB_TASKS_MAIN_CLASS_DEPENDENT, min_size=224, max_size=224, use_batched_nms=use_batched_nms, test_time_ignore_classes=test_time_ignore_classes)  # Note that min_size/max_size will be overwritten
     # .. and then load (copy) its state from that already loaded from file
     model.load_state_dict(state_dict)
     model.to(device)

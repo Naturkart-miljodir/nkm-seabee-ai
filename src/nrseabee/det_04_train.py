@@ -162,7 +162,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
         train_set, val_set = torch.utils.data.random_split(train_set, [n_train, n_val])
     else:
         _logprint(f'cfg.DATASET.VAL.FPATHS_COCO={cfg.DATASET.VAL.FPATHS_COCO}')
-        if cfg.DATASET.VAL.FPATHS_COCO is None or cfg.DATASET.VAL.FPATHS_COCO == ['None']:
+        if not cfg.DATASET.VAL.FPATHS_COCO or str(cfg.DATASET.VAL.FPATHS_COCO).lower() in {"none", "['none']"}:
             # If validation set is not provided, set it equal to the train set, however ensure we never evaluate
             _logprint('Note: No validation set found.  Will not run evaluation code!')
             val_set = train_set

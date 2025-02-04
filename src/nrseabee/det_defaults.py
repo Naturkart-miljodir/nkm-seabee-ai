@@ -58,7 +58,7 @@ _C.INITIAL_MODEL = 'None'  # A file containing the model one should use as a sta
 # %% TRAIN
 # Augumentation is specified in the train.py. It's recommended to check out https://albumentations.ai/docs/getting_started/transforms_and_targets/ for available choices.
 _C.TRAIN = CN()
-_C.TRAIN.DEVICE = [0]  # Using DataParallel, so this is a list of devices
+_C.TRAIN.DEVICE = [0]  # Using DataParallel, so this is a list of devices | NOTE: CURRENTLY ODD BEHAVIOUR WITH MULTIPLE GPUS!
 _C.TRAIN.SEEDS = 1
 _C.TRAIN.SIZE = [896, 896]  # [h,w]
 _C.TRAIN.BATCH_SIZE = 3
@@ -78,7 +78,7 @@ _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to Non
 _C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
 _C.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS = False  # Whether to use class frequency weighted focal loss [actually 5% "dampened" weights]
 _C.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA = 0.5  # 0: Approx class-wise uniform sampling, 1: Approx class-frequency weighted sampling
-_C.TRAIN.SAMPLING_FIXED_BACKGROUND_P = -1.0  # If > 0, use fixed background probability [0,1) for sampling
+_C.TRAIN.SAMPLING_FIXED_BACKGROUND_P = -1.0  # If > 0, use a fixed background (empty sub-images) probability [0,1) during sampling
 
 # %% VAL
 _C.VAL = CN()
@@ -94,6 +94,7 @@ _C.TEST.DEVICE = "cuda:1"
 # _C.TEST.SIZE = [-1, -1]  # NOT IN USE: Uses full sub-images during inference
 # _C.TEST.BATCH_SIZE = 1  # NOT IN USE: Handled interiorly by inference algorithm
 # _C.TEST.THRSH = 0.25  # NOT IN USE: Set using user-input config
+_C.TEST.IGNORE_CLASSES = []  # 1-based class indices that will be ignored during testing (first non-background = 1)
 
 def get_cfg_defaults():
     return _C.clone()
