@@ -83,7 +83,10 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         mask_ignore = mask[mask['area'] > main_class_0_blankout_min_size]  # Keep only the larger polygons
 
         # Find which main classes and sub-task classes occur in our dataset
-        all_main_class_labels = sorted(list(set(gdf[column_main_class])))
+        if idict.dataset.classes:
+            all_main_class_labels = idict.dataset.classes
+        else:
+            all_main_class_labels = sorted(list(set(gdf[column_main_class])))
         all_subtask_labels = {col: sorted(list(set(gdf[col]))) for col in columns_subtasks}
 
         # Create coco dict and populate categories and sub-task categories
