@@ -39,6 +39,9 @@ def iter_dataset(datasetinfo: CN):
         img = read_memmap(fpath_img, 
                           (datasetinfo.n_bands, iminfo.height, iminfo.width), 
                           np.float32)
+        # compensate for legacy as pretrained model is trained with band order [3,4,5,2,1]
+        img = img[:, :, np.array(datasetinfo.bands)-1]  
+
         gt = None if fpath_gt is None else \
             read_memmap(fpath_gt, (1, iminfo.height, iminfo.width), np.uint8)
         yield imid, img, gt
@@ -73,7 +76,7 @@ def test_model(dpath_model, dpath_result, idict, cfg):
     device = torch.device(cfg.TEST.DEVICE)
 
     # %% MODEL
-    state_dict, meta, model_cfg = util_io.load_model(dpath_model)
+    state_dict, meta, model_cfg = util_io.load_model(dpath_model, map_location=device)
     model = load_model(
         in_channels=idict.dataset.n_bands,
         n_classes=len(meta["classes"]),
@@ -136,8 +139,8 @@ def test_model(dpath_model, dpath_result, idict, cfg):
                 img = img_big[hw[0]:hw[0] + win_size[0], hw[1]:hw[1] + win_size[1], :]
                 gt = gt_big[hw[0]:hw[0] + win_size[0], hw[1]:hw[1] + win_size[1]]
 
-                img = (np.float32(img) / 255.)
                 if cfg.TRAIN.PRE_NORM:
+                    img = (np.float32(img) / 255.)
                     img = (img - mean) / std
 
                 pred, p_value = predict_one_img_merge_mode(

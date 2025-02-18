@@ -21,6 +21,8 @@ _C.DPATH_MODELS = "/models"
 _C.DPATH_RESULTS = "/results"
 # Directory for pretrained models
 _C.DPATH_PRETRAINED = "/nr/bamjo/projects/SeaBee/pretrained_models/"
+_C.NAME_LEVELS = ["lev1_name", "lev2_name", "lev3_name"]
+_C.CODE_LEVELS = ["lev1_code", "lev2_code", "lev3_code"]
 
 _C.MINIO = CN()
 _C.MINIO.USE = False
@@ -36,6 +38,7 @@ _C.DATASET.IGNORE_INDEX = 255
 _C.DATASET.WIN_SIZE = [10000, 10000]
 _C.DATASET.MEAN = [0.485, 0.456, 0.406]
 _C.DATASET.STD = [0.229, 0.224, 0.225]
+_C.DATASET.MAX_RES_DIFF = 2.0
 
 # %% MODEL
 _C.MODEL = CN()
@@ -46,7 +49,7 @@ _C.MODEL.PRETRAINED = True
 
 # %% TRAIN
 _C.TRAIN = CN()
-_C.TRAIN.DEVICE = "cuda:1"  # "cuda:0", if torch.cuda.is_available() else "cpu"
+_C.TRAIN.DEVICE = "cuda:0"  # "cuda:0", if torch.cuda.is_available() else "cpu"
 _C.TRAIN.SEEDS = 1
 _C.TRAIN.PRE_NORM = True
 _C.TRAIN.SIZE = [448, 448]
@@ -75,7 +78,7 @@ _C.VAL.CACHE = True
 
 # %% TEST
 _C.TEST = CN()
-_C.TEST.DEVICE = "cuda:1"
+_C.TEST.DEVICE = "cuda:0"
 _C.TEST.PRE_NORM = True
 _C.TEST.SIZE = [448, 448]
 _C.TEST.STRIDE = 348

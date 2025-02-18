@@ -1,7 +1,7 @@
 mode: train
 task: segmentation
 model:
-    id: iron_maiden_2
+    id: spectrofly-vega-2022
     network: unet  
     # pretrained: my_pretrain_id
 dataset:
@@ -17,6 +17,6 @@ dataset:
     annotations: Kelpmap_Annotation_Add_DEEP.gpkg
     test_areas: [3, 11]
     val_areas: [2]
-    class_attr: lev3_name
-    code_attr: lev3_code
+    class_attr: lev1_name
+    code_attr: lev1_code
     area_attr: subareas
