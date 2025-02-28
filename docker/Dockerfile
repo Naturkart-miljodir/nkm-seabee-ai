@@ -19,6 +19,9 @@ RUN apt -y update && apt -y install \
         libsqlite3-dev \
         wget \
         curl \
+        ffmpeg \
+        libsm6 \
+        libxext6 \
         llvm \
         libncurses5-dev \
         xz-utils \
