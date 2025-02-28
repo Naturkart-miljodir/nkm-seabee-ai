@@ -1,0 +1,15 @@
+mode: production
+task: segmentation
+model:
+    id: segmentation/niva-all-msi_lev1
+dataset:
+    class_attr: lev3_name
+    code_attr: lev3_code
+    area_attr: subareas
+    nodata: 0
+    root: /data/input
+    images:
+        image_1:
+            image_path: vega-s_2022_msi/spectrofly-kelpmap_vega-s_202208181238_msi_120m.tif
+    test_areas: [2]
+    val_areas: []
