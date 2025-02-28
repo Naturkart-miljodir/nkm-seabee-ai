@@ -1,5 +1,5 @@
-FROM nvidia/cuda:11.4.3-base-ubuntu20.04 AS pycuda
-ARG PYTHONVERSION=3.8.12
+FROM nvidia/cuda:12.6.3-base-ubuntu24.04 AS pycuda
+ARG PYTHONVERSION=3.10.16
 ARG uid=1001
 ARG gid=219879
 ARG yq_url=https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64.tar.gz
@@ -43,7 +43,7 @@ ENV VIRTUAL_ENV /opt/venv
 RUN python -m venv $VIRTUAL_ENV && \
     . /opt/venv/bin/activate && \
     pip install minio && \
-	pip install torch torchvision --extra-index-url https://download.pytorch.org/whl/cu114
+	pip install torch torchvision --extra-index-url https://download.pytorch.org/whl/cu126
 
 FROM pycuda AS builder
 

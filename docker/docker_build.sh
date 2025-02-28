@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-PYTHONVERSION=3.8.12
+PYTHONVERSION=3.10.16
 
 if [ $# -ge 2 ]; then
     PYTHONVERSION=$1;
