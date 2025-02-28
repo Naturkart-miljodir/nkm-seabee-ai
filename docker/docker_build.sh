@@ -12,4 +12,4 @@ dockerfile=${scriptdir}/Dockerfile
 echo $PYTHONVERSION
 docker build  -f ${dockerfile} \
        --build-arg PYTHONVERSION=${PYTHONVERSION} \
-       -t jarlehr/nrseabee $(dirname $0)/..
+       -t jarlehr/nrseabee:latest $(dirname $0)/..
