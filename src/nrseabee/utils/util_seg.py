@@ -185,11 +185,11 @@ def predict_one_img_merge_mode(model, img, opt, meta, device):
     #Create window function
     n_c = opt.SIZE[1]
     alpha_c = opt.STRIDE / float(n_c/2)
-    win_c = signal.tukey(n_c, alpha_c)
+    win_c = signal.windows.tukey(n_c, alpha_c)
 
     n_r = opt.SIZE[0]
     alpha_r = opt.STRIDE / float(n_r/2)
-    win_r= signal.tukey(n_r, alpha_r)
+    win_r= signal.windows.tukey(n_r, alpha_r)
 
     win_2d = np.outer(win_r, win_c)
     win_3d = np.repeat(win_2d[:, :, np.newaxis], n_classes, axis=2)

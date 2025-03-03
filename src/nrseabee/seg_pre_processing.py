@@ -142,7 +142,7 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
                         "resolution": transform[0]}
             img_resolutions.append(transform[0])
             img_bands.append(n_bands)
-            img_crs.append(int(crs['init'].lstrip('epsg:')))
+            img_crs.append(crs.to_epsg())
             img_nodata.append(nodata)
             image_metas[dataset_name] = image_meta
             dataset_names.append(dataset_name)

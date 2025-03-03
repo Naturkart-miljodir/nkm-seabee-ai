@@ -90,8 +90,8 @@ def convert2code_raster_mask_nodata(dpath_result, idict, cfg):
                 certainty[mask == 0] = 255
                 dst_pvalue.write(np.expand_dims(certainty, 0), window=Window(*window))
 
-    print(f"Saved coded prediction at {fpath_out_pred}")
-    print(f"Saved certainty at {fpath_out_certainty}")
+        print(f"Saved coded prediction at {fpath_out_pred}")
+        print(f"Saved certainty at {fpath_out_certainty}")
 
 
 @click.command()

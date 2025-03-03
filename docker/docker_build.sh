@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-PYTHONVERSION=3.8.12
+PYTHONVERSION=3.10.16
 
 if [ $# -ge 2 ]; then
     PYTHONVERSION=$1;
@@ -12,4 +12,4 @@ dockerfile=${scriptdir}/Dockerfile
 echo $PYTHONVERSION
 docker build  -f ${dockerfile} \
        --build-arg PYTHONVERSION=${PYTHONVERSION} \
-       -t jarlehr/nrseabee $(dirname $0)/..
+       -t jarlehr/nrseabee:latest $(dirname $0)/..

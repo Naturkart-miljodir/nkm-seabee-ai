@@ -2,15 +2,22 @@
 
 set -e
 
-DATADIR=/nr/samba/jodata9/pro/seabee/data/2020_niva_frisk_oslofjord/raster/resampled_5cm/training_data/
-WORKDIR=/nr/samba/jodata9/pro/seabee/usr/jarle/data/oslofjord2
+# DATADIR=/nr/samba/jodata9/pro/seabee/data/2020_niva_frisk_oslofjord/raster/resampled_5cm/training_data/
+DATADIR=/nr/bamjo/jodata9/pro/seabee/data/ml_training_data_annotation_v1-1/
+PRETRAINEDDIR=/nr/bamjo/projects/SeaBee/pretrained_models/
+MODELDIR=/nr/bamjo/projects/SeaBee/models/
+WORKDIR=/store/pro/seabee/proc/docker/work
+RESULTDIR=/store/pro/seabee/proc/docker/results
 
 run_cmd() {
     docker run --rm -it \
-        -v $DATADIR:/data/input \
         -v $WORKDIR:/data/work \
+        -v $DATADIR:/data/input \
+        -v $PRETRAINEDDIR:/data/pretrained \
+        -v $MODELDIR:/data/models \
+        -v $RESULTDIR:/data/results \
         --gpus all --ipc host \
-        nrseabee:latest \
+        jarlehr/nrseabee:latest \
 		"$@"
 }
 
@@ -18,7 +25,7 @@ input=${WORKDIR}/input.yml
 output=${WORKDIR}/output.yml
 
 mkdir -p ${WORKDIR}
-cp ${1} $input
+cp ${1:-config/test/prod_multi_all_202x_msi_x.yaml} $input
 run_cmd /data/work/output.yml /data/work/input.yml
 
 # CONFIG=/data/config_docker.yaml

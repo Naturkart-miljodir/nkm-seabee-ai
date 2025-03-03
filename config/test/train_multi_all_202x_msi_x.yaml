@@ -1,0 +1,65 @@
+mode: train
+task: segmentation
+model:
+    id: dockertest2
+    network: unet
+    loss: yolo_marginal_l1_type
+dataset:
+    class_attr: lev3_name
+    code_attr: lev3_code
+    area_attr: subareas
+    datasets:
+      2022_vega_s_msi:
+        nodata: 0
+        root: /data/input
+        images:
+            image_1:
+                image_path: vega-s_2022_msi/spectrofly-kelpmap_vega-s_202208181238_msi_120m.tif
+        annotations: vega-s_2022_msi/vega-s_2022_annotation.gpkg
+        test_areas: []
+        val_areas: [2]
+      2022_vega_n_msi:
+        nodata: 0
+        root: /data/input
+        images:
+            image_1:
+                image_path: vega-n_2022_msi/spectrofly-kelpmap_vega-n_202208190819_msi_120m.tif
+        annotations: vega-n_2022_msi/vega-n_2022_annotation.gpkg
+        test_areas: []
+        val_areas: [13]
+      2022_remoy_msi:
+        nodata: 0
+        root: /data/input
+        images:
+            image_1:
+                image_path: remoy_2022_msi/spectrofly-runde_remoy_202208311043_msi_120m.tif
+        annotations: remoy_2022_msi/remoy_2022_annotation.gpkg
+        test_areas: []
+        val_areas: [5]
+      2021_olberg_msi:
+        nodata: 0
+        root: /data/input
+        images:
+            image_1:
+                image_path: olberg_2021_msi/niva-oslofjord_olberg_s_202106170926_msi_60m.tif
+        annotations: olberg_2021_msi/olberg_2021_annotation.gpkg
+        test_areas: []
+        val_areas: [3]
+      2023_june_olberg_msi:
+        nodata: 0
+        root: /data/input
+        images:
+            image_1:
+                image_path: olberg_June_2023_v2_msi/niva-zosmap_olberg-all_202306231147_msi_100m.tif
+        annotations: olberg_June_2023_v2_msi/olberg_June_2023_v2_annotation.gpkg
+        test_areas: []
+        val_areas: [4]
+      2023_sep_olberg_msi:
+        nodata: 0
+        root: /data/input
+        images:
+            image_1:
+                image_path: olberg_Sept_2023_msi/niva-zosmap_olberg-all_202309131140_msi_60m.tif
+        annotations: olberg_Sept_2023_msi/olberg_Sept_2023_annotation.gpkg
+        test_areas: []
+        val_areas: [4]
