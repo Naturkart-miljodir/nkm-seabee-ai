@@ -279,6 +279,9 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     continue
 
                 # Put information into a coco annotation element
+                if getattr(d, column_main_class) not in main_class_label_str_to_coco_id:
+                    _logprint(f'WARNING: {getattr(d, column_main_class)} not in main_class_label_str_to_coco_id (likely config-specified list of classes); skipping annotation.')
+                    continue
                 ann = {'id': ann_id,
                        'bbox': [float(v) for v in [c0, r0, c1 - c0, r1 - r0]],
                        'category_id': main_class_label_str_to_coco_id[getattr(d, column_main_class)],
