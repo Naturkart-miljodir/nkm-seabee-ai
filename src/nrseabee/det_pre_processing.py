@@ -70,8 +70,9 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         fn_annotations = Path(dataset_root) / dataset.annotations.csv
         gdf = geopandas.read_file(fn_annotations)
         gdf = gdf[~gdf['filename'].eq('')]  # Filter out empty rows
-        gdf.crs = crs_annotations
         gdf['geometry'] = gdf['geom'].apply(wkb.loads)
+        gdf = geopandas.GeoDataFrame(gdf, geometry='geometry')
+        gdf.set_crs(crs_annotations, inplace=True)
 
         # Filter out all entries where "trainable" is not TRUE
         gdf = gdf[gdf['trainable'].str.upper() == 'TRUE']
@@ -83,7 +84,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         mask_ignore = mask[mask['area'] > main_class_0_blankout_min_size]  # Keep only the larger polygons
 
         # Find which main classes and sub-task classes occur in our dataset
-        if idict.dataset.classes:
+        if getattr(idict.dataset, "classes", None):
             all_main_class_labels = idict.dataset.classes
         else:
             all_main_class_labels = sorted(list(set(gdf[column_main_class])))
