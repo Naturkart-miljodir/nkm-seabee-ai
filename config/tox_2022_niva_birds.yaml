@@ -6,7 +6,7 @@ model:
     pretrained: none
 dataset:
     name: 2022_nina_birds  # Currently not in use
-    root: /nr/bamjo/jodata9/pro/seabee/data/2022_nina_birds/
+    root: /nr/bamjo/jodata5/pro/seabee/data/2022_nina_birds/
     images:
         # NOTE: Filenames extracted from the annotation csv file
         # NOTE: Using tif's src.descriptions to extract red, green and blue channels
