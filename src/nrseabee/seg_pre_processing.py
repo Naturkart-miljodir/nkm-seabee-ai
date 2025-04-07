@@ -433,7 +433,7 @@ def pre_process_no_annotation(idict, cfg):
         img_path = Path(main_path) / images[img_i].image_path
         img_fn = img_i + ".tif"
         out_img_fn = output_dataset / "images" / img_fn
-        out_img_fn.mkdir(parents=True, exist_ok=True)
+        out_img_fn.parent.mkdir(parents=True, exist_ok=True)
 
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
