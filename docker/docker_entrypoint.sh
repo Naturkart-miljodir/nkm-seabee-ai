@@ -53,8 +53,7 @@ segmentation_train() {
         nrseabee_seg_preproc \
         nrseabee_seg_EDA \
         nrseabee_seg_train \
-        nrseabee_seg_test \
-        nrseabee_seg_postproc
+        nrseabee_seg_test
 }
 
 
