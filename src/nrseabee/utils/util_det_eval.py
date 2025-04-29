@@ -178,8 +178,9 @@ def get_confusion_matrix_for_main_task(dt_ds, gt_ds, iou_threshold=0.5):
 
 # %% EVALUATE ONE EPOCH
 @torch.no_grad()
-def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0):
+def evaluate_one_epoch(model, data_loader, device_primary, n_epochs=1, score_threshold=0):
     model.eval()
+    torch.cuda.empty_cache()
     epoch_gt_ds = {'images': [], 'categories': [], 'annotations': []}
     epoch_dt_ds = {'images': [], 'categories': [], 'annotations': []}
 
@@ -187,16 +188,20 @@ def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0
     ann_gt_id = 1
     ann_dt_id = 1
     for epoch in range(n_epochs):
-        for images, targets in data_loader:
-            if device != torch.device("cpu"):
-                torch.cuda.synchronize(device)
+        for images_cpu, targets in data_loader:
 
-            images = list(_.to(device) for _ in images)
-            outputs = model(images)
+            images = list(_.to(device_primary) for _ in images_cpu)
+
+            if isinstance(model, torch.nn.DataParallel):
+                # NOTE: The DataParallel wrapper is not handling the non-tensor outputs correctly -> single GPU inference!
+                outputs = model.module(images)
+            else:
+                outputs = model(images)
+
             outputs = [{k: v.to(torch.device("cpu")) for k, v in _.items()} for _ in outputs]
 
             # Convert the outputs to COCO-(like)-format
-            batch_gt_ds, ann_gt_id = convert_to_batch_ds(images, targets, i_sample, ann_id=ann_gt_id)
+            batch_gt_ds, ann_gt_id = convert_to_batch_ds(images_cpu, targets, i_sample, ann_id=ann_gt_id)
             batch_dt_ds, ann_dt_id = load_output_to_batch_ds(batch_gt_ds, outputs, i_sample, sc_thrsh=score_threshold, ann_id=ann_dt_id)
             i_sample += len(targets)
 
@@ -210,7 +215,10 @@ def evaluate_one_epoch(model, data_loader, device, n_epochs=1, score_threshold=0
     coco_gt = convert_ds_to_coco(epoch_gt_ds)
     coco_dt = convert_ds_to_coco(epoch_dt_ds)
 
-    accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(epoch_dt_ds, epoch_gt_ds, model.roi_heads.n_classes_per_sub_task, model.roi_heads.ignore_label_for_each_sub_task)
+    if isinstance(model, torch.nn.DataParallel):
+        accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(epoch_dt_ds, epoch_gt_ds, model.module.roi_heads.n_classes_per_sub_task, model.module.roi_heads.ignore_label_for_each_sub_task)
+    else:
+        accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = get_accuracy_per_subtask(epoch_dt_ds, epoch_gt_ds, model.roi_heads.n_classes_per_sub_task, model.roi_heads.ignore_label_for_each_sub_task)
 
     # Run the COCOeval code to extract AP and AR
     eval = COCOeval(coco_gt, coco_dt, iouType='bbox')

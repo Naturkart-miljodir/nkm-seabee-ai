@@ -5,38 +5,42 @@ import numpy as np
 import random
 import torch
 from torch.backends import cudnn
-# from utils.util_dist import reduce_dict
-from .util_dist import reduce_dict
 
 # %% TRAIN_ONE_EPOCH
 
 global_iter = 0
 
 
-def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, loss_scalings_dict=None, grad_clip=None, writer=None):
+def train_one_epoch(model, optimizer, scheduler, data_loader, device_primary, epoch, loss_scalings_dict=None, grad_clip=None, writer=None):
     global global_iter
     model.train()
 
     for images, targets in data_loader:
-        images = list(image.to(device) for image in images)
-        targets = [{k: v.to(device) for k, v in t.items()} for t in targets]
+        images = [image.to(device_primary) for image in images]  # Move images to the primary device
+        targets = [{k: v.to(device_primary) for k, v in t.items()} for t in targets]  # .. as well as the targets
+
+        if isinstance(model, torch.nn.DataParallel):
+            # Convert images into a single tensor so that DataParallel can split it across GPUs
+            images = torch.stack(images).to(device_primary)  # Shape: [batch_size, 3, H, W]
 
         loss_dict = model(images, targets)
+
         if loss_scalings_dict:
-            for key in loss_dict.keys():
+            for key in loss_scalings_dict.keys():
                 loss_dict[key] *= loss_scalings_dict[key]
         loss = sum(loss for loss in loss_dict.values())
+        if loss.numel() > 1:
+            loss = loss.mean()  # Reduce across all GPUs
 
-        # reduce losses over all GPUs for logging purpose
-        loss_for_print = sum(_ for _ in reduce_dict(loss_dict).values()).item()
-        assert math.isfinite(loss_for_print), f"Loss is {loss_for_print}, stopping training"
+        assert math.isfinite(loss), f"Loss is {loss}, stopping training"
 
         if writer is not None:
-            writer.add_scalar('loss_total', loss_for_print, global_iter)
+            writer.add_scalar('loss_total', loss.item(), global_iter)
             writer.add_scalar('lr', optimizer.param_groups[0]["lr"], global_iter)
             writer.add_scalar('epoch', epoch, global_iter)
-            for losskey in loss_dict.keys():
-                writer.add_scalar(losskey, loss_dict.get(losskey), global_iter)
+            for losskey, lossval in loss_dict.items():
+                scalar_loss = lossval.sum().item() if lossval.numel() > 1 else lossval.item()  # Reduce across all GPUs
+                writer.add_scalar(losskey, scalar_loss, global_iter)
 
         del images, targets
 
@@ -64,7 +68,7 @@ def train_one_epoch(model, optimizer, scheduler, data_loader, device, epoch, los
     return
 
 
-def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, device, epoch, loss_scalings_dict=None, grad_clip=None, writer=None):
+def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, device_primary, epoch, loss_scalings_dict=None, grad_clip=None, writer=None):
     global global_iter
     model.train()
 
@@ -73,25 +77,31 @@ def train_one_epoch_with_warmup(model, optimizer, lr_scheduler, data_loader, dev
         scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1.0/1000, total_iters=(min(500, len(data_loader)-1)))
 
     for images, targets in data_loader:
-        images = list(image.to(device) for image in images)
-        targets = [{k: v.to(device) for k, v in t.items()} for t in targets]
+        images = [image.to(device_primary) for image in images]  # Move images to the primary device
+        targets = [{k: v.to(device_primary) for k, v in t.items()} for t in targets]  # .. as well as the targets
+
+        if isinstance(model, torch.nn.DataParallel):
+            # Convert images into a single tensor so that DataParallel can split it across GPUs
+            images = torch.stack(images).to(device_primary)  # Shape: [batch_size, 3, H, W]
 
         loss_dict = model(images, targets)
+
         if loss_scalings_dict:
             for key in loss_scalings_dict.keys():
                 loss_dict[key] *= loss_scalings_dict[key]
         loss = sum(loss for loss in loss_dict.values())
+        if loss.numel() > 1:
+            loss = loss.mean()  # Reduce across all GPUs
 
-        # reduce losses over all GPUs for logging purpose
-        loss_for_print = sum(_ for _ in reduce_dict(loss_dict).values()).item()
-        assert math.isfinite(loss_for_print), f"Loss is {loss_for_print}, stopping training"
+        assert math.isfinite(loss), f"Loss is {loss}, stopping training"
 
         if writer is not None:
-            writer.add_scalar('loss_total', loss_for_print, global_iter)
+            writer.add_scalar('loss_total', loss.item(), global_iter)
             writer.add_scalar('lr', optimizer.param_groups[0]["lr"], global_iter)
             writer.add_scalar('epoch', epoch, global_iter)
-            for losskey in loss_dict.keys():
-                writer.add_scalar(losskey, loss_dict.get(losskey), global_iter)
+            for losskey, lossval in loss_dict.items():
+                scalar_loss = lossval.sum().item() if lossval.numel() > 1 else lossval.item()  # Reduce across all GPUs
+                writer.add_scalar(losskey, scalar_loss, global_iter)
 
         del images, targets
 

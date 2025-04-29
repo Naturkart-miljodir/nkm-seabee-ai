@@ -70,8 +70,9 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         fn_annotations = Path(dataset_root) / dataset.annotations.csv
         gdf = geopandas.read_file(fn_annotations)
         gdf = gdf[~gdf['filename'].eq('')]  # Filter out empty rows
-        gdf.crs = crs_annotations
         gdf['geometry'] = gdf['geom'].apply(wkb.loads)
+        gdf = geopandas.GeoDataFrame(gdf, geometry='geometry')
+        gdf.set_crs(crs_annotations, inplace=True)
 
         # Filter out all entries where "trainable" is not TRUE
         gdf = gdf[gdf['trainable'].str.upper() == 'TRUE']
@@ -83,7 +84,10 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
         mask_ignore = mask[mask['area'] > main_class_0_blankout_min_size]  # Keep only the larger polygons
 
         # Find which main classes and sub-task classes occur in our dataset
-        all_main_class_labels = sorted(list(set(gdf[column_main_class])))
+        if getattr(idict.dataset, "classes", None):
+            all_main_class_labels = idict.dataset.classes
+        else:
+            all_main_class_labels = sorted(list(set(gdf[column_main_class])))
         all_subtask_labels = {col: sorted(list(set(gdf[col]))) for col in columns_subtasks}
 
         # Create coco dict and populate categories and sub-task categories
@@ -276,6 +280,9 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
                     continue
 
                 # Put information into a coco annotation element
+                if getattr(d, column_main_class) not in main_class_label_str_to_coco_id:
+                    _logprint(f'WARNING: {getattr(d, column_main_class)} not in main_class_label_str_to_coco_id (likely config-specified list of classes); skipping annotation.')
+                    continue
                 ann = {'id': ann_id,
                        'bbox': [float(v) for v in [c0, r0, c1 - c0, r1 - r0]],
                        'category_id': main_class_label_str_to_coco_id[getattr(d, column_main_class)],
@@ -294,7 +301,7 @@ def pre_process(idict, cfg, log_file=None, verbose=True):
 
     # Split into train and validation set if 'val_filenames' in dataset is specified
 
-    if 'val_filenames' in dataset:
+    if getattr(dataset, 'val_filenames', None):
 
         def create_coco_subset(coco, filenames):
             ret = copy.deepcopy(coco)

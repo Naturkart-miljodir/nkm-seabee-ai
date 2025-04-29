@@ -58,7 +58,7 @@ _C.INITIAL_MODEL = 'None'  # A file containing the model one should use as a sta
 # %% TRAIN
 # Augumentation is specified in the train.py. It's recommended to check out https://albumentations.ai/docs/getting_started/transforms_and_targets/ for available choices.
 _C.TRAIN = CN()
-_C.TRAIN.DEVICE = "cuda:0"  # Currently only single GPU supported
+_C.TRAIN.DEVICE = [0]  # Using DataParallel, so this is a list of devices | NOTE: CURRENTLY ODD BEHAVIOUR WITH MULTIPLE GPUS!
 _C.TRAIN.SEEDS = 1
 _C.TRAIN.SIZE = [896, 896]  # [h,w]
 _C.TRAIN.BATCH_SIZE = 3
@@ -66,7 +66,7 @@ _C.TRAIN.MAX_EPOCH = 100
 _C.TRAIN.OPT = "SGD"  # ADAMW or SGD
 _C.TRAIN.MOMENTUM = 0.9  # optimizer
 _C.TRAIN.WEIGHT_DECAY = 1e-4  # optimizer
-_C.TRAIN.LR = 0.0025
+_C.TRAIN.LR = 0.0025  # Remember to adjust for batch size, as it is not done so automatically
 _C.TRAIN.LR_MIN = 1e-7  # LR will be kept above this level
 _C.TRAIN.GAMMA = 0.1  # For use in StepLR scheduler; the scaling of lr that happens every STEPS step
 _C.TRAIN.STEPS = 40  # [epochs] For use in StepLR scheduler
@@ -76,11 +76,14 @@ _C.TRAIN.SAVE_FREQ = 10  # [epoch] Save every n-th epoch
 _C.TRAIN.LOSS_SCALINGS_DICT = None  # E.g. ['loss_objectness::::10'] will scale the loss_objectness by a factor of 10
 _C.TRAIN.GRAD_CLIP = None  # Gradient clipping (cf. clip_grad_norm_), set to None to disable
 _C.TRAIN.ARCHITECTURE = 'fasterrcnn_resnet50_fpn_v2_multitask'  # 'fasterrcnn_resnet50_fpn_v2_multitask' or 'fasterrcnn_resnet101_fpn_multitask'
+_C.TRAIN.CLASS_FREQUENCY_WEIGHTED_FOCAL_LOSS = False  # Whether to use class frequency weighted focal loss [actually 5% "dampened" weights]
+_C.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA = 0.5  # 0: Approx class-wise uniform sampling, 1: Approx class-frequency weighted sampling
+_C.TRAIN.SAMPLING_FIXED_BACKGROUND_P = -1.0  # If > 0, use a fixed background (empty sub-images) probability [0,1) during sampling
 
 # %% VAL
 _C.VAL = CN()
 _C.VAL.SIZE = [-1, -1]  # Currently not in use; simply uses that specified under TRAIN
-_C.VAL.BATCH_SIZE = 1
+_C.VAL.BATCH_SIZE = 3  # NOTE: Single-GPU inference because of issue with the DataParallel wrapper!
 _C.VAL.N_FREQ = 1  # Controls evaluation per N epoch, if 0, no evaluation is done; 1 for every epoch
 _C.VAL.N_REP_EPOCHS = 10  # Do repeat the val set this number of times before reporting aggregated metrics [cf. cropping during validation]
 _C.VAL.SKIP_EMPTY = False  # Whether to skip images without annotation
@@ -91,6 +94,7 @@ _C.TEST.DEVICE = "cuda:1"
 # _C.TEST.SIZE = [-1, -1]  # NOT IN USE: Uses full sub-images during inference
 # _C.TEST.BATCH_SIZE = 1  # NOT IN USE: Handled interiorly by inference algorithm
 # _C.TEST.THRSH = 0.25  # NOT IN USE: Set using user-input config
+_C.TEST.IGNORE_CLASSES = []  # 1-based class indices that will be ignored during testing (first non-background = 1)
 
 def get_cfg_defaults():
     return _C.clone()

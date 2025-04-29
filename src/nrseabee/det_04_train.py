@@ -12,7 +12,7 @@ import albumentations as A
 from yacs.config import CfgNode as CN
 
 from nrseabee.det_defaults import get_cfg_defaults
-from nrseabee.dataset.DetDataset import MultitaskDetDataset, collate_fn
+from nrseabee.dataset.DetDataset import MultitaskDetDataset, collate_fn, WeightedSampler
 from nrseabee.utils.util_io import save_model, export_model, load_model
 
 import shutil
@@ -68,7 +68,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     if cfg.DATASET.CLASSES_SUBTASKS or cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK:
         assert len(cfg.DATASET.CLASSES_SUBTASKS) == len(cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK), f'Number of subtasks in cfg.DATASET.CLASSES_SUBTASKS != number in cfg.DATASET.IGNORE_LABEL_FOR_EACH_SUB_TASK'
 
-    device = torch.device(cfg.TRAIN.DEVICE if torch.cuda.is_available() else "cpu")
+    assert cfg.TRAIN.BATCH_SIZE % len(cfg.TRAIN.DEVICE) == 0, "Batch size must be divisible by the number of GPUs"
 
     random_seed(cfg.TRAIN.SEEDS)
 
@@ -104,6 +104,8 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     class_subtask_names = [subtask_str.split(':')[0] for subtask_str in cfg.DATASET.CLASSES_SUBTASKS]
     class_subtask_name_to_classes = {subtask_str.split(':')[0]: subtask_str.split(':')[1].split(',') for subtask_str in cfg.DATASET.CLASSES_SUBTASKS}
 
+    train_set = MultitaskDetDataset(cfg, aug=aug_train, cache=False, mode='train', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
+
     # Create a model with the extended, multi-task-handling RoiHeads
     n_classes_per_sub_task = [len(class_subtask_name_to_classes[subtask]) for subtask in class_subtask_names]
     if cfg.TRAIN.ARCHITECTURE == 'fasterrcnn_resnet50_fpn_v2_multitask':
@@ -115,10 +117,35 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
         state_dict, meta, model_cfg = load_model(cfg.INITIAL_MODEL)
         model.load_state_dict(state_dict)
         _logprint(f'NOTE: Loaded the following model as a starting point: {cfg.INITIAL_MODEL}')
-    model.to(device)
 
-    # %% DATALOADER
-    train_set = MultitaskDetDataset(cfg, aug=aug_train, cache=False, mode='train', multitask_category_id_names=cfg.DATASET.MULTITASK_CATEGORY_ID_NAMES)
+    class ParallelWrapModel(torch.nn.Module):
+        def __init__(self, model):
+            super().__init__()
+            self.model = model
+
+        def forward(self, images, targets=None):
+            if not isinstance(images, list):
+                images = [images[i] for i in range(images.size(0))]  # Turn images (back) into a list of tensors
+
+            # Call the underlying model
+            if targets is not None:
+                return self.model(images, targets)
+            else:
+                return self.model(images)
+
+        def __getattr__(self, name):
+            # Avoid recursion when accessing `model`
+            if name == "model":
+                return super().__getattr__(name)
+            # Forward other attributes to the wrapped model
+            return getattr(self.model, name)
+
+    device_primary = torch.device(f"cuda:{cfg.TRAIN.DEVICE[0]}" if torch.cuda.is_available() else "cpu")
+    model = model.to(device_primary)  # Move model to the primary device
+    if len(cfg.TRAIN.DEVICE) > 1:
+        model = torch.nn.DataParallel(ParallelWrapModel(model), device_ids=cfg.TRAIN.DEVICE)
+    else:
+        model = model.to(device_primary)
 
     # Do some .json-config consistency checks | TODO: Consider doing this for the validation data as well
     cfg.DATASET.CLASSES = [str(c) for c in cfg.DATASET.CLASSES]  # Ensuring that labels are treated as strings
@@ -135,7 +162,7 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
         train_set, val_set = torch.utils.data.random_split(train_set, [n_train, n_val])
     else:
         _logprint(f'cfg.DATASET.VAL.FPATHS_COCO={cfg.DATASET.VAL.FPATHS_COCO}')
-        if cfg.DATASET.VAL.FPATHS_COCO is None or cfg.DATASET.VAL.FPATHS_COCO == ['None']:
+        if not cfg.DATASET.VAL.FPATHS_COCO or str(cfg.DATASET.VAL.FPATHS_COCO).lower() in {"none", "['none']"}:
             # If validation set is not provided, set it equal to the train set, however ensure we never evaluate
             _logprint('Note: No validation set found.  Will not run evaluation code!')
             val_set = train_set
@@ -161,7 +188,21 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
                 draw.rectangle([(bb[0], bb[1]), (bb[2], bb[3])], outline="red", width=2)
             img_pil.save(str(dpath_output_aug / f'aug_train_example_{ii}.jpg'))
 
-    train_loader = torch.utils.data.DataLoader(train_set, batch_size=cfg.TRAIN.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn, shuffle=True, pin_memory=True)
+    # %% DATALOADER
+    train_set.compute_class_weights(alpha=cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA, fixed_background_p=cfg.TRAIN.SAMPLING_FIXED_BACKGROUND_P)  # Compute class weights with an alpha exponent
+    _logprint(f'Class weights (using SAMPLING_CLASS_WEIGHT_ALPHA={cfg.TRAIN.SAMPLING_CLASS_WEIGHT_ALPHA}) and SAMPLING_FIXED_BACKGROUND_P={cfg.TRAIN.SAMPLING_FIXED_BACKGROUND_P}):')
+    _logprint(str(train_set.class_weights))
+    print(f'(sum class-weights={np.sum(list(train_set.class_weights.values()))})')
+    train_sampler = WeightedSampler(train_set)
+    train_loader = torch.utils.data.DataLoader(
+        train_set,
+        batch_size=cfg.TRAIN.BATCH_SIZE,
+        sampler=train_sampler,  # Use the custom sampler
+        num_workers=cfg.NUM_WORKERS,
+        collate_fn=collate_fn,
+        pin_memory=True,
+        prefetch_factor=2
+    )
     val_loader = torch.utils.data.DataLoader(val_set, batch_size=cfg.VAL.BATCH_SIZE, num_workers=cfg.NUM_WORKERS, collate_fn=collate_fn)
 
     # %% OPTIMIZER
@@ -205,17 +246,17 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
     for epoch in range(cfg.TRAIN.MAX_EPOCH):
         _logprint(f'Starting epoch {epoch} / {cfg.TRAIN.MAX_EPOCH} .. [n_iterations={len(train_loader)}]')
         if lr_name.startswith("cyclic"): # or opt_name.lower() == "adamw":
-            train_one_epoch(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+            train_one_epoch(model, optimizer, scheduler, train_loader, device_primary, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
         else:
             if isinstance(scheduler, torch.optim.lr_scheduler.StepLR):
-                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, None, train_loader, device_primary, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             else:
-                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
+                train_one_epoch_with_warmup(model, optimizer, scheduler, train_loader, device_primary, epoch, loss_scalings_dict=loss_scalings_dict, grad_clip=grad_clip, writer=writer)
             scheduler.step()
 
         if (cfg.VAL.N_FREQ < 1e7) and (epoch % cfg.VAL.N_FREQ == 0):
             _logprint(f'Validating.. [n_iterations={len(val_loader)} x {cfg.VAL.N_REP_EPOCHS}]')
-            eval, eval_single_class, accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = evaluate_one_epoch(model, val_loader, device, n_epochs=cfg.VAL.N_REP_EPOCHS, score_threshold=idict.score_threshold)
+            eval, eval_single_class, accuracy_per_subtask, n_subs_correct, n_subs_incorrect, n_subs_ignore = evaluate_one_epoch(model, val_loader, device_primary, n_epochs=cfg.VAL.N_REP_EPOCHS, score_threshold=idict.score_threshold)
             writer.add_scalar('AP', eval.stats[0], epoch)  # Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ]
             writer.add_scalar('AP50', eval.stats[1], epoch)  # Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ]
             writer.add_scalar('AR', eval.stats[8], epoch)  # Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ]
@@ -227,7 +268,10 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
 
             if eval.stats[1] > best_AP50:  # Uses AP50 as exact placing is less important for our case
                 # TODO: Replace singly best AP on val set with a somehow smoothed variant
-                save_model(dpath_output / 'model_best.zip', model.state_dict(), dict(), cfg)
+                if isinstance(model, torch.nn.DataParallel):
+                    save_model(dpath_output / 'model_best.zip', model.module.state_dict(), dict(), cfg)  # Skip wrapper
+                else:
+                    save_model(dpath_output / 'model_best.zip', model.state_dict(), dict(), cfg)
                 _logprint(f'Best model (lowest AP50 on validation set) updated @epoch-{epoch}: ' + str(dpath_output) + '/model_best.zip')
                 best_AP50 = eval.stats[1]
 
@@ -236,7 +280,10 @@ def train_model(dpath_output, idict, cfg, log_file=None, verbose=True):
             _logprint('saved:' + str(dpath_output) + f'/model_epoch_{epoch}.zip')
 
         # Always update the model_current.zip file
-        save_model(dpath_output / 'model_current.zip', model.state_dict(), dict(), cfg)
+        if isinstance(model, torch.nn.DataParallel):
+            save_model(dpath_output / 'model_current.zip', model.module.state_dict(), dict(), cfg)  # Skip wrapper
+        else:
+            save_model(dpath_output / 'model_current.zip', model.state_dict(), dict(), cfg)
         _logprint('saved:' + str(dpath_output) + '/model_current.zip')
 
     if best_AP50 >= 0:

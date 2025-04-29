@@ -1,5 +1,5 @@
 TRAIN:
-  DEVICE: "cuda:0"  # Could use cpu, but currently the dataset is not super tiny, so it would take quite some time to process
+  DEVICE: [0]
   MAX_EPOCH: 1
 TEST:
   DEVICE: "cuda:0"
