@@ -4,9 +4,9 @@ This repository contains a config based semantic segmentation AI system for dron
 <!--1. copy pretrained models to a local directory where you want to keep them for reuse, for example /home/name/base_models/-->
 <!--2. Edit ./model/backbone_resnet.py, and go to Line 23, change "model_paths" according to the directory where those resnet models are-->
 
-## Marint Naturkart (Marine Nature Mapping)
+## Marine Nature Mapping (Marint Naturkart) 
 
-This AI system is used in the "Marint Naturkart" project for drone-based habitat mapping.
+This AI system is used in the "Marint Naturkart" (2025-2026) project for drone-based habitat mapping.
 
 The resulting drone-derived habitat maps are used as training data for satellite-based habitat mapping (see [github.com/naturkart-miljodir/nk-fieldgeo](https://github.com/Naturkart-miljodir/nk-fieldgeo)), enabling habitat mapping to be scaled up to the entire Norwegian coast.
 
@@ -14,10 +14,9 @@ The satellite-derived habitat map is then combined with other habitat distributi
 
 ### Releases
 
-#### v1.0.0 – SeaBee Drone Predictions for Marine Naturkart 2026
+#### v1.0.0 – SeaBee Drone Predictions for Marint Naturkart 2026
 
-**Delivery date:** December 2026
-
+- **Delivery date:** December 2026
 - **Code delivery:** [GitHub Release v1.0.0](https://github.com/Naturkart-miljodir/nkm-seabee-ai/releases/tag/v1.0.0)
 - **Report and Data delivery:** [Report and Drone-derived habitat maps](https://dataleveranser.miljodirektoratet.no/nedlasting/c1a365bf-ddfd-49ed-af75-a6f9da8ad011/)
 
