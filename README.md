@@ -8,9 +8,9 @@ This repository contains a config based semantic segmentation AI system for dron
 
 This AI system is used in the "Marint Naturkart" project for drone-based habitat mapping.
 
-The resulting drone-derived habitat maps are used as training data for satellite-based habitat mapping (see [github.com/naturkart-miljodir/fieldgeo](https://github.com/Naturkart-miljodir/fieldgeo)), enabling habitat mapping to be scaled up to the entire Norwegian coast.
+The resulting drone-derived habitat maps are used as training data for satellite-based habitat mapping (see [github.com/naturkart-miljodir/nk-fieldgeo](https://github.com/Naturkart-miljodir/nk-fieldgeo)), enabling habitat mapping to be scaled up to the entire Norwegian coast.
 
-The satellite-derived habitat map is then combined with other habitat distribution models (see [github.com/naturkart-miljodir/niva-marint-naturkart](https://github.com/Naturkart-miljodir/niva-marint-naturkart)) to classify marine nature types at the main type level according to [NiN 3.0](https://artsdatabanken.no/naturtyper/natur-i-norge/NIN-3.0-T-C-PE-NA-MB-NA-M).
+The satellite-derived habitat map is then combined with other habitat distribution models (see [github.com/naturkart-miljodir/nkm-niva](https://github.com/Naturkart-miljodir/nkm-niva)) to classify marine nature types at the main type level according to [NiN 3.0](https://artsdatabanken.no/naturtyper/natur-i-norge/NIN-3.0-T-C-PE-NA-MB-NA-M).
 
 ### Releases
 
