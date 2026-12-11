@@ -9,7 +9,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 # from torchvision import models
 
-from . import backbone_resnet
+from nrseabee.model import backbone_resnet
 # RES50_PATH = "/home/yil/Data/models/resnet50-19c8e357.pth"
 # trained_weights = {}  # 'ddcm_r50': '/home/weights/ddcm_v1/epoch_130.pth',
 

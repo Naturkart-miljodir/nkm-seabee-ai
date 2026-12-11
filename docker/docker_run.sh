@@ -3,7 +3,7 @@
 set -e
 
 # DATADIR=/nr/samba/jodata9/pro/seabee/data/2020_niva_frisk_oslofjord/raster/resampled_5cm/training_data/
-DATADIR=/nr/bamjo/jodata9/pro/seabee/data/ml_training_data_annotation_v1-1/
+DATADIR=/nr/bamjo/jodata9/pro/seabee_to_be_removed_soon/data/ml_training_data_annotation_v1-1/
 PRETRAINEDDIR=/nr/bamjo/projects/SeaBee/pretrained_models/
 MODELDIR=/nr/bamjo/projects/SeaBee/models/
 WORKDIR=/store/pro/seabee/proc/docker/work
@@ -17,6 +17,7 @@ run_cmd() {
         -v $MODELDIR:/data/models \
         -v $RESULTDIR:/data/results \
         --gpus all --ipc host \
+        --user $(id -u):$(id -g) \
         jarlehr/nrseabee:latest \
 		"$@"
 }

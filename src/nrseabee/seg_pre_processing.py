@@ -1,20 +1,30 @@
 import os
-from pathlib import Path
 import shutil
+from pathlib import Path
+
+import click
+import fiona
+import geopandas as gpd
+import numpy as np
 import rasterio
 import rasterio.features as features
 import rasterio.mask
 from rasterio.windows import Window
-import click
-import numpy as np
-import geopandas as gpd
 import pandas as pd
 from yacs.config import CfgNode as CN
-import fiona
 
-from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_hsi import subset_pcfa, optimal_band_merging
+from nrseabee.config import load_config
+from nrseabee.run_record import finish_run_record, start_run_record
+from nrseabee.seg_band_order import read_declared_bands, reorder_to_model_band_order
+from nrseabee.seg_defaults import MODEL_SELECTION_METRICS
 from nrseabee.utils import util_io
+from nrseabee.utils.util_hsi import (
+    optimal_band_merging,
+    subset_pcfa,
+)
+from nrseabee.utils.util_graph import (
+    expand_codes_to_all_levels,
+)
 
 
 def save_memmap(data, file_path, dtype):
@@ -29,6 +39,8 @@ def initalize_odict(idict, output_dataset):
                           "dataset": {"root": str(output_dataset),
                                       }
                           })
+    if "DPATH_RUN" in idict:
+        odict.DPATH_RUN = idict.DPATH_RUN
     if "model" in idict:
         odict.model = CN()
         odict.model = idict.model
@@ -37,18 +49,19 @@ def initalize_odict(idict, output_dataset):
 
 
 def create_area_mask(subareas, id, image_meta):
-    geom_area = [(shapes[1].geometry, shapes[1]["subarea_id"]) for shapes in
+    geom_area = [(shapes[1].geometry, 1) for shapes in
                  subareas.iterrows() if shapes[1]["subarea_id"] == id]
     bbox = geom_area[0][0].bounds
     xmin, ymin, xmax, ymax = bbox
-    res = image_meta["resolution"]
-    w = int(np.round((xmax - xmin) / res))
-    h = int(np.round((ymax - ymin) / res))
+    res_x = image_meta["resolution_x"]
+    res_y = image_meta["resolution_y"]
+    w = int(np.round((xmax - xmin) / res_x))
+    h = int(np.round((ymax - ymin) / res_y))
     transform_mask = rasterio.transform.from_bounds(xmin, ymin, xmax, ymax, w, h)
     area_mask = features.rasterize(geom_area, out_shape=(h, w), fill=0,
                                    transform=transform_mask,
                                    all_touched=False,
-                                   dtype=None)
+                                   dtype='uint8')
     area_meta = {
         "driver": "GTiff",
         "dtype": "uint8",
@@ -62,27 +75,57 @@ def create_area_mask(subareas, id, image_meta):
     return area_mask, area_meta
 
 
-def create_annotation_meta(annotations_sets, dataset, name_levels, code_levels):
+def create_annotation_meta(annotations_sets, dataset, classifier_type, name_levels, code_levels):
     """
     Create annotation meta data from multiple annotation sets
     """
-    # code_polys = []
-    # class_polys = []
 
     anno_meta = {}
-    all_annotations = gpd.GeoDataFrame([])
-    for annotations in annotations_sets:
-        all_annotations = pd.concat([all_annotations, 
-                                      annotations.drop_duplicates(
-                                          subset=name_levels+code_levels)[
-                                              name_levels+code_levels]],
-                                      ignore_index=True)    
-    unique_names = all_annotations.drop_duplicates(subset=name_levels)[name_levels]
+    if classifier_type == "flat":  # the annotation level is specified in input config
+        all_annotations = gpd.GeoDataFrame([])
+        for annotations in annotations_sets:
+            all_annotations = pd.concat([all_annotations, 
+                                        annotations.drop_duplicates(
+                                            subset=name_levels+code_levels)[
+                                                name_levels+code_levels]],
+                                        ignore_index=True)    
+  
+        names_codes = all_annotations[[dataset.class_attr, dataset.code_attr]].drop_duplicates()
+        codes = names_codes[dataset.code_attr].tolist()
+        anno_meta["codes"] = [int(code) for code in codes]
+        anno_meta["classes"] = names_codes[dataset.class_attr].tolist() 
 
-    anno_meta = {}
-    codes = all_annotations[code_levels][dataset.code_attr].drop_duplicates().tolist()
-    anno_meta["codes"] = [int(code) for code in codes]
-    anno_meta["classes"] = all_annotations[name_levels][dataset.class_attr].drop_duplicates().tolist() 
+    else: # consider all class levels (hierarchical classification)
+        annotated_classes = []
+        annotated_code_polys = []
+        annotated_class_polys = []
+
+        for code_level, name_level in zip(code_levels, name_levels):
+            code_polys_level_all = []
+            for annotations in annotations_sets:
+                anno_level = annotations.dropna(subset=[name_level], 
+                                                inplace=False)
+                code_polys_level = [int(shapes[1][code_level]) 
+                                    for shapes in anno_level.iterrows()]
+                annotated_code_polys += code_polys_level
+                class_polys_level = [shapes[1][name_level]
+                                     for shapes in anno_level.iterrows()]
+                annotated_class_polys += class_polys_level
+                code_polys_level_all += code_polys_level
+            
+            anno_meta[code_level] = np.sort(np.unique(code_polys_level_all)).tolist()
+
+        annotated_code_polys = np.array(annotated_code_polys)
+        annotated_codes = np.sort(np.unique(annotated_code_polys)).tolist()
+        for i, code in enumerate(annotated_codes):
+            ind_code = np.where(annotated_code_polys == code)[0][0]
+            annotated_classes.append(annotated_class_polys[ind_code])
+        
+        # Get the tree structure of the classes
+        codes, classes = expand_codes_to_all_levels(annotated_codes, annotated_classes)
+
+        anno_meta["codes"] = codes
+        anno_meta["classes"] = classes
 
     # Make class-code dictionary
     class_codes_dict = dict(zip(anno_meta["classes"], 
@@ -93,33 +136,61 @@ def create_annotation_meta(annotations_sets, dataset, name_levels, code_levels):
 
 
 def create_annotation_mask(
-    annotations, ignore_index, class_attr, area_meta, anno_meta
+    annotations, ignore_index, dataset,
+    classifier_type,  
+    area_meta, anno_meta, 
+    name_levels, code_levels
 ):
     # Write geom_anno using the new class codes, not the ones in the geopackage file
-    geom_anno = [
-        (shapes.geometry, 
-         int(anno_meta["class_codes_dict"][getattr(shapes, class_attr)]))
-        for shapes in annotations.itertuples()
-    ]
-    mask = features.rasterize(
-        geom_anno,
-        out_shape=(area_meta["height"], area_meta["width"]),
-        fill=ignore_index,
-        transform=area_meta["transform"],
-        all_touched=False,
-        dtype=None,
-    ).copy()
-
+    if classifier_type == "flat":  # hasattr(dataset, 'class_attr'):  # the annotation level is specified in input config
+        class_attr = dataset.class_attr
+        geom_anno = [
+            (shapes.geometry, 
+            int(anno_meta["class_codes_dict"][getattr(shapes, class_attr)]))
+            for shapes in annotations.itertuples()
+        ]
+        mask = features.rasterize(
+            geom_anno,
+            out_shape=(area_meta["height"], area_meta["width"]),
+            fill=ignore_index,
+            transform=area_meta["transform"],
+            all_touched=False,
+            dtype=None,
+        ).copy()
+    else:  # consider all class levels (hierarchical classification)
+        mask = np.zeros((area_meta["height"], 
+                         area_meta["width"])).astype(int) + ignore_index
+        for code_level, name_level in zip(code_levels, name_levels):
+            anno_level = annotations.dropna(subset=[name_level], 
+                                            inplace=False)
+            geom_anno = [(shapes[1].geometry, 
+                          int(shapes[1][code_level]))
+                         for shapes in anno_level.iterrows()]
+            mask_level = features.rasterize(geom_anno, 
+                                            out_shape=(area_meta["height"],
+                                                       area_meta["width"]),
+                                            fill=ignore_index,
+                                            transform=area_meta["transform"],
+                                            all_touched=False, dtype=None).copy()
+            mask[mask_level != ignore_index] = \
+                mask_level[mask_level != ignore_index]
+    
+    anno_mask = np.zeros((area_meta["height"], 
+                          area_meta["width"])).astype(np.uint8) + ignore_index
     for i, code in enumerate(anno_meta["codes"]):
-        mask[mask == code] = i
+        anno_mask[mask == code] = i
 
-    anno_mask = mask.astype(np.uint8)
+    anno_mask = anno_mask.astype(np.uint8)
 
     return anno_mask
 
-def check_and_extract_datasets_meta(datasets, max_res_diff):
-    img_resolutions = []
-    img_bands = []
+def check_and_extract_datasets_meta(
+    *,
+    datasets,
+    max_res_diff,
+):
+    img_resolutions_x = []
+    img_resolutions_y = []
     img_crs = []
     img_nodata = []
     image_metas = {}
@@ -136,33 +207,35 @@ def check_and_extract_datasets_meta(datasets, max_res_diff):
 
             assert nodata != None, f"Image {img_i} does not have a nodata value"
 
-            image_meta = {"crs": crs, 
-                        "n_bands": n_bands, 
+            image_meta = {"crs": crs,
+                        "n_bands": n_bands,
                         "nodata": nodata,
-                        "resolution": transform[0]}
-            img_resolutions.append(transform[0])
-            img_bands.append(n_bands)
+                        "band_order": list(dataset.band_order),
+                        "resolution_x": transform[0],
+                        "resolution_y": abs(transform[4])}
+            img_resolutions_x.append(transform[0])
+            img_resolutions_y.append(abs(transform[4]))
             img_crs.append(crs.to_epsg())
             img_nodata.append(nodata)
             image_metas[dataset_name] = image_meta
             dataset_names.append(dataset_name)
-    img_resolutions = np.array(img_resolutions)
-    img_bands = np.array(img_bands)
+    img_resolutions_x = np.array(img_resolutions_x)
+    img_resolutions_y = np.array(img_resolutions_y)
     img_crs = np.array(img_crs)
     img_nodata = np.array(img_nodata)
     dataset_names = np.array(dataset_names)
 
     # assert (img_resolutions.max()/img_resolutions.min() < max_res_diff), \
     #     f"Resolutions of images in {dataset_names} are {img_resolutions}, and not equal"
-    max_ratio = img_resolutions.max() / img_resolutions.min()
+    max_ratio_x = img_resolutions_x.max() / img_resolutions_x.min()
+    max_ratio_y = img_resolutions_y.max() / img_resolutions_y.min()
+    max_ratio = max(max_ratio_x, max_ratio_y)
     if max_ratio >= max_res_diff:
         error_message = f"Resolutions of images have a ratio of {max_ratio}, which exceeds the maximum allowed ratio of {max_res_diff}.\n"
-        error_message += "Individual dataset resolutions:\n"
-        for dataset_name, resolution in zip(dataset_names, img_resolutions):
-            error_message += f"- {dataset_name}: {resolution}\n"
+        error_message += "Individual dataset resolutions (x, y):\n"
+        for dataset_name, res_x, res_y in zip(dataset_names, img_resolutions_x, img_resolutions_y):
+            error_message += f"- {dataset_name}: {res_x}, {res_y}\n"
         raise AssertionError(error_message)
-    assert (img_bands.max() - img_bands.min() == 0), \
-        f"Number of image bands in dataset are {img_bands}, and not equal"
     assert (np.any(img_crs == img_crs[0])), \
         f"CRS of images in dataset are {img_crs}, and not equal"
     assert (np.any(img_nodata == img_nodata[0])), \
@@ -209,6 +282,7 @@ def merge_bands(img, break_points):
 
 def pre_process(idict, cfg):
     dataset = idict.dataset
+    source = dataset.clone()
 
     if "annotations" in dataset.keys():
         odict = pre_process_annotation(idict, cfg)
@@ -220,10 +294,18 @@ def pre_process(idict, cfg):
     else:
         odict = pre_process_no_annotation(idict, cfg)
 
-    if int(odict["dataset"]["n_bands"]) == 5:
-        odict["dataset"]["bands"] = [3, 4, 5, 2, 1]
+    if "class_definition_file" in dataset.keys():
+        class_def_file = dataset.class_definition_file
+        class_def_file_odict = os.path.join(odict["dataset"]["root"],
+                                            os.path.basename(dataset.class_definition_file))
+
+        # Copy to output root
+        shutil.copy(class_def_file, class_def_file_odict)
+
+        odict["dataset"]["class_definition_file"] = class_def_file_odict
     else:
-        odict["dataset"]["bands"] = [i for i in range(1,odict["dataset"]["n_bands"]+1)]
+        odict["dataset"]["class_definition_file"] = None
+    odict["dataset"]["source"] = source
 
     return odict
 
@@ -241,7 +323,11 @@ def pre_process_annotation(idict, cfg):
     Path.mkdir(output_dataset, parents=True, exist_ok=True)
     output_image_path = output_dataset / "images"
     Path.mkdir(output_image_path, parents=True, exist_ok=True)
-    output_anno_path = output_dataset / "annotations" / dataset_cfg.class_attr
+
+    if hasattr(dataset_cfg, 'class_attr'):
+        output_anno_path = output_dataset / "annotations" / dataset_cfg.class_attr
+    else:
+        output_anno_path = output_dataset / "annotations" / "all_levels"
     Path.mkdir(output_anno_path, parents=True, exist_ok=True)
 
     datasets = dataset_cfg.get("datasets", None)
@@ -250,29 +336,52 @@ def pre_process_annotation(idict, cfg):
 
     # check if the image meta (n_bands, crs, and resolution) 
     # is equal accross all images in all datasets 
-    image_metas = check_and_extract_datasets_meta(datasets, max_res_diff)
+    image_metas = check_and_extract_datasets_meta(
+        datasets=datasets,
+        max_res_diff=max_res_diff,
+    )
+    model_band_order = list(cfg.MODEL.BAND_ORDER)
 
     annotations_sets = []
     for dataset_name, dataset in datasets.items():
-        _image_meta = image_metas[dataset_name]
-        _main_path = dataset.root
-        _gpkg_file = Path(_main_path) / dataset.annotations
-        _layers = fiona.listlayers(_gpkg_file)
-        _annotation_name = [layer for layer in _layers if "annotation" in layer][0]
-        _annotations = gpd.read_file(_gpkg_file, layer=_annotation_name)
-        _annotations = _annotations.to_crs(_image_meta["crs"])
-        _annotations.dropna(subset=[dataset_cfg.class_attr], inplace=True)
-        annotations_sets.append(_annotations)
+        try:
+            _image_meta = image_metas[dataset_name]
+            _main_path = dataset.root
+            _gpkg_file = Path(_main_path) / dataset.annotations
+            _layers = fiona.listlayers(_gpkg_file)
+            if "annotation_version" not in dataset_cfg:
+                raise ValueError("dataset.annotation_version is missing (e.g. 'v1-2')")
+            _layer_suffix = "annotation_" + dataset_cfg.annotation_version
+            _matching_layers = [layer for layer in _layers if layer.endswith(_layer_suffix)]
+            if len(_matching_layers) != 1:
+                raise ValueError(
+                    f"Expected one layer ending with '{_layer_suffix}' in {_gpkg_file}, "
+                    f"found {_matching_layers}. Layers: {_layers}"
+                )
+            _annotation_name = _matching_layers[0]
+            _annotations = gpd.read_file(_gpkg_file, layer=_annotation_name)
+            _annotations = _annotations.to_crs(_image_meta["crs"])
+            if idict.model.classifier_type == "flat":  # hasattr(dataset_cfg, 'class_attr'):
+                _annotations.dropna(subset=[dataset_cfg.class_attr], inplace=True)
+            annotations_sets.append(_annotations)
+            print(f"Using annotation layer {_annotation_name}.")
+        except Exception as e:
+            print(f"Error in reading annotations for dataset {dataset_name}: {e}")
+            print(f"Check file path: {_gpkg_file}")
+            print("Exiting...")
+            raise
 
     # get annotation meta for all datasets
     anno_meta = create_annotation_meta(annotations_sets, 
-                                       dataset_cfg, 
+                                       dataset_cfg,
+                                       idict.model.classifier_type, 
                                        name_levels, 
                                        code_levels)
     break_points = []
 
     # get random samples from the dataset
     if "n_merged_bands" in dataset:
+        np.random.seed(cfg.TRAIN.SEEDS)
         n_bands_reduced = dataset.n_merged_bands
         data_all = []
         for dataset_name, dataset in datasets.items():
@@ -286,6 +395,11 @@ def pre_process_annotation(idict, cfg):
 
                     window = Window(r_col[0], 0, n_lines, height)                            
                     data = src.read(window=window)[:, 0::5, ::5]
+                    data = reorder_to_model_band_order(
+                        img=data,
+                        dataset_band_order=image_metas[dataset_name]["band_order"],
+                        model_band_order=model_band_order,
+                    )
                     data = data.reshape(data.shape[0], -1)
                     ind_valid = np.where(data.mean(axis=0) != src.nodata)[0]
                     data = data[:, ind_valid]
@@ -305,10 +419,6 @@ def pre_process_annotation(idict, cfg):
     valid_subareas = []
     for (dataset_name, dataset), annotations in zip(datasets.items(), annotations_sets):
         _image_meta = image_metas[dataset_name]
-        # profile = image_meta["profile"]
-        # dataset["nodata"] = dataset.get(
-        #     "nodata", image_meta["nodata"]
-        # )  # TODO remove? or make it write to parent dataset yml
 
         _main_path = dataset.root
         _gpkg_file = Path(_main_path) / dataset.annotations
@@ -324,15 +434,23 @@ def pre_process_annotation(idict, cfg):
             anno_mask = create_annotation_mask(
                 annotations,
                 cfg.DATASET.IGNORE_INDEX,
-                dataset_cfg.class_attr,
+                dataset_cfg,
+                idict.model.classifier_type,
                 area_meta,
                 anno_meta,
+                name_levels, 
+                code_levels,
             )
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
                 continue
 
             img_subarea = extract_image_subarea(
                 dataset, area_meta, _image_meta
+            )
+            img_subarea = reorder_to_model_band_order(
+                img=img_subarea,
+                dataset_band_order=_image_meta["band_order"],
+                model_band_order=model_band_order,
             )
 
             if "n_merged_bands" in dataset:
@@ -347,6 +465,10 @@ def pre_process_annotation(idict, cfg):
             if _image_meta["nodata"] != nodata_value:
                 img_subarea[img_subarea == _image_meta["nodata"]] = nodata_value
 
+            # Bounding boxes can overlap neighboring train/validation/test areas.
+            outside_subarea = area_mask == 0
+            img_subarea[:, outside_subarea] = nodata_value
+            anno_mask[outside_subarea] = cfg.DATASET.IGNORE_INDEX
             anno_mask[img_subarea[0] == nodata_value] = cfg.DATASET.IGNORE_INDEX
             if np.all(anno_mask == cfg.DATASET.IGNORE_INDEX):
                 continue
@@ -367,8 +489,6 @@ def pre_process_annotation(idict, cfg):
             )
             save_memmap(anno_mask, output_anno_mmap_name, anno_mask.dtype)
 
-            # Update the number of bands in the dataset
-            image_metas[dataset_name]["n_bands"] = img_subarea.shape[0]
 
     test_areas_str = []
     val_areas_str = []
@@ -408,7 +528,14 @@ def pre_process_annotation(idict, cfg):
         }
 
     odict["dataset"]["images"] = CN(init_dict=images)
-    odict["dataset"]["n_bands"] = _image_meta["n_bands"]
+    if "n_merged_bands" in dataset:
+        odict["dataset"]["n_bands"] = int(dataset.n_merged_bands)
+        odict["dataset"]["band_order"] = [
+            f"MERGED_BAND_{idx + 1}" for idx in range(int(dataset.n_merged_bands))
+        ]
+    else:
+        odict["dataset"]["n_bands"] = len(model_band_order)
+        odict["dataset"]["band_order"] = list(model_band_order)
     odict["dataset"]["nodata"] = nodata_value
 
     return odict
@@ -423,20 +550,35 @@ def pre_process_no_annotation(idict, cfg):
 
     # Read the metadata from model training
     model_id = idict.model.id
-    fpath_model = Path(cfg.DPATH_MODELS) / f"{model_id}.zip"
+    metric = cfg.TEST.MODEL_SELECTION_METRIC
+    allowed_metrics = MODEL_SELECTION_METRICS
+    if metric not in allowed_metrics:
+        raise ValueError(
+            f"TEST.MODEL_SELECTION_METRIC must be one of {allowed_metrics}, got '{metric}'")
+    full_model_id = util_io.model_id_for_metric(model_id, metric)
+    fpath_model = Path(cfg.DPATH_MODELS) / f"{full_model_id}.zip"
     meta = util_io.load_model_meta(fpath_model)
+    model_band_order = meta["band_order"]
 
     nodata_value = idict["dataset"].get("nodata")
 
     out_images = {}
     for i, img_i in enumerate(images.keys()):
-        img_path = Path(main_path) / images[img_i].image_path
+        image_cfg = images[img_i]
+        if "band_order" not in image_cfg:
+            raise ValueError(
+                f"Production image '{img_i}' must define band_order"
+            )
+        dataset_band_order = list(image_cfg.band_order)
+        img_path = Path(main_path) / image_cfg.image_path
         img_fn = img_i + ".tif"
         out_img_fn = output_dataset / "images" / img_fn
         out_img_fn.parent.mkdir(parents=True, exist_ok=True)
 
         with rasterio.open(img_path, "r") as src:
             profile = src.profile
+            if nodata_value is None:
+                nodata_value = src.nodata
             
             # Check if the image nee to be written as BIGTIFF
             big_tiff_flag = "NO"
@@ -446,6 +588,9 @@ def pre_process_no_annotation(idict, cfg):
                                 "tiled": True, "BIGTIFF": big_tiff_flag})
 
             if "break_points" in meta.keys():
+                raise NotImplementedError(
+                    "Production for band-merged models is disabled: it merges bands "
+                    "in source order, but training merges them in MODEL.BAND_ORDER.")
                 break_points = meta["break_points"]
                 n_bands = len(break_points)
                 profile["count"] = n_bands
@@ -458,19 +603,26 @@ def pre_process_no_annotation(idict, cfg):
                 with rasterio.open(out_img_fn, "w", **profile) as dst:
                     dst.write(img)
             else:
-                n_bands = src.count
-                if src.nodata == nodata_value:
-                    shutil.copy(img_path, out_img_fn)
-                else:
+                n_bands = len(model_band_order)
+                img = read_declared_bands(src, dataset_band_order)
+                img = reorder_to_model_band_order(
+                    img=img,
+                    dataset_band_order=dataset_band_order,
+                    model_band_order=model_band_order,
+                )
+                if src.nodata != nodata_value:
                     img[img == src.nodata] = nodata_value
-                    profile["count"] = n_bands
-                    profile["nodata"] = nodata_value
-                    with rasterio.open(out_img_fn, "w", **profile) as dst:
-                        dst.write(img)
+                profile["count"] = n_bands
+                profile["nodata"] = nodata_value
+                with rasterio.open(out_img_fn, "w", **profile) as dst:
+                    dst.write(img)
 
         assert profile["nodata"] != None, f"Image {img_i} does not have a nodata value"
 
-        out_images[img_i] = {"image_path": str(out_img_fn)}
+        out_images[img_i] = {
+            "image_path": str(out_img_fn),
+            "band_order": list(model_band_order),
+        }
 
     odict = initalize_odict(idict, output_dataset)
     odict["dataset"]["images"] = CN(init_dict=out_images)
@@ -489,15 +641,8 @@ def pre_process_no_annotation(idict, cfg):
 @click.option("--config", "-c", default=None, multiple=True,
               type=click.Path(dir_okay=False))
 def cli(input, output, config):
-    cfg = get_cfg_defaults()
-    for c in config:
-        cfg.merge_from_file(c)
-
-    with open(input[0]) as fid:
-        idict = CN.load_cfg(fid)
-
-    for ifile in input[1:]:
-        idict.merge_from_file(ifile)
+    cfg, idict = load_config("preproc", input_paths=input, config_paths=config)
+    run_record = start_run_record("preproc", cfg, idict, input[0], output)
 
     odict = pre_process(idict, cfg)
 
@@ -505,3 +650,5 @@ def cli(input, output, config):
     if output is not None:
         with open(output, "w") as fid:
             fid.write(odict.dump())
+
+    finish_run_record(run_record)

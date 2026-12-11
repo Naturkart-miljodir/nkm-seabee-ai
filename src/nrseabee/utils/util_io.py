@@ -20,11 +20,7 @@ class ModelNotFoundError(FileNotFoundError):
 
 
 def read_memmap(mmap_path, shape, dtype):
-    # with rasterio.open(img_path) as f:
-    #     shape = f.shape
-    #     dtype = f.dtypes[0]
-    #     n_bands = f.count
-    # shape = [n_bands, shape[0], shape[1]]
+
     img = np.memmap(mmap_path, dtype=dtype, mode='r', shape=shape)
     img = np.squeeze((np.moveaxis(img, 0, -1)))
     return img
@@ -61,7 +57,8 @@ def save_model(
     path: Union[str, Path],
     state_dict: dict,
     meta: Union[CN, dict],
-    cfg: CN
+    cfg: CN,
+    fpath_train_config: Union[str, Path, None] = None,
 ):
     """Save model in a zip archive
 
@@ -77,6 +74,8 @@ def save_model(
         meta dict with arbitrary meta information
     cfg : CN
         Config used while training the model
+    fpath_train_config : Union[str, Path, None]
+        train_config.yaml to store under its own file name
     """
     if isinstance(meta, dict):
         meta = CN(meta, new_allowed=True)
@@ -90,6 +89,8 @@ def save_model(
         zf.writestr("state_dict.pth", buffer.read())
         zf.writestr("meta.yml", meta.dump())
         zf.writestr("cfg.yml", cfg.dump())
+        if fpath_train_config is not None:
+            zf.write(fpath_train_config, Path(fpath_train_config).name)
 
 def load_model_meta(
     path: Union[str, Path],
@@ -108,7 +109,7 @@ def load_model_meta(
     -------
         meta dict
     """
-    
+
     with zipfile.ZipFile(path) as zf:
         meta = CN.load_cfg(
             zf.read("meta.yml").decode("utf8")
@@ -332,6 +333,22 @@ def import_from_minio(
     return fpath_model
 
 
+def model_id_for_metric(model_id: str, metric: str) -> str:
+    """Build the exported model ID for a metric-specific checkpoint."""
+    return f"{model_id}_best_{metric}"
+
+
+def resolve_model_path(model_inputs: CN, metric: str, cfg: CN) -> Path:
+    """Use `model.path` if set, else import the `model.id` checkpoint for `metric`."""
+    model_path = model_inputs.get("path")
+    if model_path:
+        model_path = Path(model_path)
+        if not model_path.exists():
+            raise ModelNotFoundError(str(model_path))
+        return model_path
+    return import_model(model_id_for_metric(model_inputs.id, metric), cfg)
+
+
 def model_exists(model_id: str, cfg: CN) -> bool:
     """Check if a model  with `model_id` exists
 
@@ -351,7 +368,7 @@ def model_exists(model_id: str, cfg: CN) -> bool:
     try:
         import_model(model_id, cfg)
     except ModelNotFoundError:
-        print(f"Model {model_id} does not exists")
+        print(f"Model {model_id} does not exist")
         return False
     print(f"Model {model_id} exists")
     return True

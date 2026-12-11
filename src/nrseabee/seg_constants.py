@@ -1,0 +1,27 @@
+SEABEE_PRETRAINED_RGB_BAND_ORDER = (
+    "RED",
+    "GREEN",
+    "BLUE",
+)
+
+SEABEE_PRETRAINED_MSI_BAND_ORDER = (
+    "RED",
+    "GREEN",
+    "BLUE",
+    "RED_EDGE_1",
+    "NIR_BROAD",
+)
+
+
+SEABEE_LEGACY_CHECKPOINT_BAND_ORDERS = {
+    "segmentation/RGB_UNET": SEABEE_PRETRAINED_RGB_BAND_ORDER,
+    "segmentation/MSI_UNET": SEABEE_PRETRAINED_MSI_BAND_ORDER,
+}
+
+
+LOAD_CHECKPOINT_BAND_ORDERS = {
+    "none": None,
+    "imagenet": None,
+    "thor": None,
+    **SEABEE_LEGACY_CHECKPOINT_BAND_ORDERS,
+}

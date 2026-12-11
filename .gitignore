@@ -112,3 +112,15 @@ Session.vim
 upgrade
 Session.vim
 
+*.zip
+*.json
+*.tif
+*.tiff
+*.h5
+*.png
+*.jpg
+#*.qml
+*.TIF
+wandb
+
+docs/*

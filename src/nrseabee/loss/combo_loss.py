@@ -3,7 +3,74 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
+from typing import List
 
+EPS: float = 1e-10
+
+# Region regularization loss
+# From paper: https://arxiv.org/abs/2104.08717v4
+# Do we really need dice? The Hidden Region-Size Biases of Segmentation Losses
+# https://github.com/by-liu/SegLossBias/blob/81fb0a47748f3151f656b40b92f93cf27801f289/losses_nnunet/ce_bias.py#L144
+
+def expand_onehot_labels(labels, target_shape, ignore_index):
+    """Expand onehot labels to match the size of prediction."""
+    bin_labels = labels.new_zeros(target_shape)
+    valid_mask = (labels >= 0) & (labels != ignore_index)
+    inds = torch.nonzero(valid_mask, as_tuple=True)
+
+    if inds[0].numel() > 0:
+        if labels.dim() == 3:
+            bin_labels[inds[0], labels[valid_mask], inds[1], inds[2]] = 1
+        elif labels.dim() == 4:
+            bin_labels[inds[0], labels[valid_mask], inds[1], inds[2], inds[3]] = 1
+        else:
+            bin_labels[inds[0], labels[valid_mask]] = 1
+
+    return bin_labels, valid_mask
+
+def get_region_proportion(x: torch.Tensor, valid_mask: torch.Tensor = None) -> torch.Tensor:
+    """Get region proportion
+    Args:
+        x : one-hot label map/mask
+        valid_mask : indicate the considered elements
+    """
+    if valid_mask is not None:
+        x = torch.einsum("bcxy,bxy->bcxy", x, valid_mask)
+        cardinality = torch.einsum("bxy->b", valid_mask).unsqueeze(dim=1).repeat(1, x.shape[1])
+        # if valid_mask.dim() == 4:
+        #     x = torch.einsum("bcwh, bcwh->bcwh", x, valid_mask)
+        #     cardinality = torch.einsum("bcwh->bc", valid_mask)
+        # else:
+        #     x = torch.einsum("bcwh,bwh->bcwh", x, valid_mask)
+        #     cardinality = torch.einsum("bwh->b", valid_mask).unsqueeze(dim=1).repeat(1, x.shape[1])
+    else:
+        cardinality = x.shape[2] * x.shape[3] * x.shape[4]
+
+    # region_proportion = (torch.einsum("bcxyz->bc", x) + EPS) / (cardinality + EPS)
+    region_proportion = (torch.sum(x, dim=(2, 3)) + EPS) / (cardinality + EPS)
+
+    return region_proportion
+
+def get_gt_proportion(labels: torch.Tensor,
+                target_shape,
+                ignore_index: int = 255):
+
+    bin_labels, valid_mask = expand_onehot_labels(labels, target_shape, ignore_index)
+
+    gt_proportion = get_region_proportion(bin_labels, valid_mask)
+    return gt_proportion, valid_mask
+
+def get_pred_proportion(logits: torch.Tensor,
+                        temp: float = 1.0,
+                        activate: bool = True,
+                        valid_mask=None):
+    if activate:
+        preds = F.log_softmax(temp * logits, dim=1).exp()
+    else:
+        preds = logits
+
+    pred_proportion = get_region_proportion(preds, valid_mask)
+    return pred_proportion
 
 class DiceLoss:
     "Dice loss for segmentation"
@@ -82,4 +149,16 @@ class ComboLoss(nn.Module):
         loss_ce = self.ce_loss(inputs, targets)
         combo_loss = self.ce_ratio*loss_ce + (1.0 - self.ce_ratio)*loss_dice
 
-        return combo_loss
+        return combo_loss, None
+    
+    def eval(self, pred: Tensor) -> List[Tensor]:
+        max_idx_3 = torch.argmax(pred, dim=1)
+        return max_idx_3, pred
+
+    def evaluate(self, outputs: Tensor):
+        """Return (pred, probs, ood_scores) in one pass.
+
+        Flat criteria have a single class level: ood_scores are the raw logits.
+        """
+        probs = torch.softmax(outputs, dim=1)
+        return outputs.argmax(dim=1), probs, outputs

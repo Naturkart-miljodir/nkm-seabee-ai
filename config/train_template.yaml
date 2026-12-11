@@ -10,6 +10,7 @@ dataset:
     datasets:
       2022_runde_msi_spectrofly:
         nodata: 0     
+        band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
         root: /nr/samba/jodata9/pro/seabee/data/2022_niva_runde/
         images:
             # bands: [0,1,2] #not supported yet
@@ -20,6 +21,7 @@ dataset:
         val_areas: [5]
       2022_vega_msi_spectrofly:
         # nodata: 0
+        band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
         root: /nr/samba/jodata9/pro/seabee/data/2022_niva_vega/
         images:
             # bands: [0,1,2] #not supported yet

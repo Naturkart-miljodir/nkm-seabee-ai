@@ -6,7 +6,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 # import torchvision.models
 
-from . import backbone_resnet
+from nrseabee.model import backbone_resnet
 # import importlib, sys
 # importlib.reload(sys.modules["backbone_resnet"])
 # ref: model cache: ~/.cache/torch/hub/checkpoints/

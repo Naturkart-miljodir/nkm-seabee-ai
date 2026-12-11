@@ -7,6 +7,7 @@ dataset:
     name: 2022_niva_runde_msi
     root: /data/input/nrdata/2022_niva_runde
     nodata: 0
+    band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
     images:
         # bands: [0,1,2] #not supported yet
         image_1:

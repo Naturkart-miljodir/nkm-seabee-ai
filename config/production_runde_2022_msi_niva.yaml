@@ -12,6 +12,7 @@ dataset:
     images:
         image_1:
             image_path: MSI_NIVA/reflectance/0615_MS_60_transparent_reflectance_NIRRERGB.tif
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
     # annotations: 2022-08-31_Remoy_Annotation.gpkg
     # test_ids: [4]
     # val_ids: [5]

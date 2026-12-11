@@ -1,0 +1,16 @@
+mode: production
+task: segmentation
+model:
+    id: msi_spectrofly_20250330_dev_yolo_marginal_loss_hierarchical # flat
+    network: unet
+    # pretrained: my_pretrain_id
+dataset:
+    name: 2022_runde_msi_spectrofly
+    # root: /nr/bamjo/jodata9/pro/seabee/data/2022_niva_runde/
+    root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+    nodata: 0
+    images:
+        image_1:
+            image_path: remoy_2022_msi/20220831_Remoy_0822_MS_120m_v2_transparent_reflectance_NIRRERGB.tif
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+            # image_path: remoy_2022_msi/spectrofly-runde_remoy_202208311043_msi_120m.tif

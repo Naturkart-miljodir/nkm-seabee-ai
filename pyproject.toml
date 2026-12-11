@@ -1,0 +1,67 @@
+[build-system]
+requires = ["uv_build>=0.11.17,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "nrseabee"
+version = "0.0.3"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "albumentations>=2.0.8",
+    "click",
+    "opencv-python>=4.5.5.62",
+    "geopandas",
+    "fiona",
+    "matplotlib>=3.5.3",
+    "numpy>=1.21.0",
+    "pandas>=1.4.0",
+    "Pillow",
+    "pycocotools>=2.0.4",
+    "PyYAML>=5.4.1",
+    "rasterio>=1.1.6",
+    "scikit-learn",
+    "Shapely>=1.8.0",
+    "tabulate>=0.8.7",
+    "yacs>=0.1.8",
+    "tensorboard",
+    "torchmetrics",
+    "tqdm",
+    "torch==2.12.0",
+    "torchvision==0.27.0",
+]
+
+[project.optional-dependencies]
+# terratorch 1.2.5 fails to import with torchgeo 0.10.
+thor = ["thor-terratorch-ext", "torchgeo<0.10"]
+
+[dependency-groups]
+dev = ["pytest>=9.0.3"]
+
+[project.scripts]
+nrseabee_seg_preproc = "nrseabee.seg_pre_processing:cli"
+nrseabee_seg_prepare = "nrseabee.seg_01_prepare:cli"
+nrseabee_seg_EDA = "nrseabee.seg_02_EDA:cli"
+nrseabee_seg_make_lists = "nrseabee.seg_03_makeLists:cli"
+nrseabee_seg_train = "nrseabee.seg_04_train:cli"
+nrseabee_seg_test = "nrseabee.seg_05_test:cli"
+nrseabee_seg_postproc = "nrseabee.seg_post_processing:cli"
+nrseabee_seg_production = "nrseabee.seg_production:cli"
+nrseabee_det_preproc = "nrseabee.det_pre_processing:cli"
+nrseabee_det_train = "nrseabee.det_04_train:cli"
+nrseabee_det_test = "nrseabee.det_05_test:cli"
+nrseabee_det_postproc = "nrseabee.det_post_processing:cli"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["external_data: requires external dataset files not available in normal local runs"]
+addopts = "-m 'not external_data'"
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+torchvision = { index = "pytorch-cu126" }
+thor-terratorch-ext = { git = "https://github.com/FM4CS/thor_terratorch_ext", rev = "219eca26ab3b2174d03f7b97c660bd3e11a8314c" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

@@ -1,22 +1,16 @@
 mode: production
 task: segmentation
 model:
-    id: iron_maiden_1
+    id: msi_spectrofly_20250414_yolo_marginal_loss_hierarchical
     network: unet
-    # pretrained: my_pretrain_id
 dataset:
     name: 2022_vega_msi_spectrofly
-    root: /nr/samba/jodata9/pro/seabee/data/2022_niva_vega/
+    root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
     nodata: 0
-    # bands: [0,1,2] #not supported yet
     images:
         image_1:
-            image_path: MSI_SpectroFly/vega_south/KelpMap_S_20220818_NIRRERGB_comp.tif
+            image_path: vega-s_2022_msi/KelpMap_S_20220818_NIRRERGB_comp.tif
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
         image_2:
-            image_path: MSI_SpectroFly/vega_north/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
-    # annotations: 2022-08-31_Remoy_Annotation.gpkg
-    # test_ids: [4]
-    # val_ids: [5]
-    # class_attr: lev2_name
-    # code_attr: lev2_code
-    # area_attr: subareas
+            image_path: vega-n_2022_msi/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]

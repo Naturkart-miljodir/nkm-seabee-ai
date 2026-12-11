@@ -1,0 +1,46 @@
+mode: train
+task: segmentation
+model:
+    id: msi_spectrofly_20260220_hierarchical
+    network: unet 
+    classifier_type: hierarchical  # hierarchical, flat
+dataset:
+    class_attr: lev3_name   # ignored if classifier_type is hierarchical
+    code_attr: lev3_code    # ignored if classifier_type is hierarchical
+    area_attr: subareas
+    annotation_version: v1-2
+    class_definition_file: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/vega-s_2022_msi/class_codes_annotation_v1-2.csv  # postproc color table (optional)
+    datasets:
+        #
+        2022_vega_s_msi:
+            nodata: 0     
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+            root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+            images:
+                image_1:
+                    image_path: vega-s_2022_msi/KelpMap_S_20220818_NIRRERGB_comp.tif
+            annotations: vega-s_2022_msi/vega-s_2022_annotation.gpkg
+            test_areas: [3]
+            val_areas: [2]
+        #        
+        2022_vega_n_msi:
+            nodata: 0
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+            root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+            images:
+                image_1:
+                    image_path: vega-n_2022_msi/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
+            annotations: vega-n_2022_msi/vega-n_2022_annotation.gpkg
+            test_areas: [11]
+            val_areas: [12]
+        #
+        2022_runde_msi:
+            nodata: 0
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+            root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+            images:
+                image_1:
+                    image_path: remoy_2022_msi/20220831_Remoy_0822_MS_120m_v2_transparent_reflectance_NIRRERGB.tif
+            annotations: remoy_2022_msi/remoy_2022_annotation.gpkg
+            test_areas: [5]
+            val_areas: [3]

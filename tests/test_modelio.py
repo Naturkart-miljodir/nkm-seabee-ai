@@ -52,3 +52,20 @@ def test_modelio(monkeypatch, tmp_path, model):
     assert meta["name"] == meta2["name"]
     assert "timestamp" in meta2
     assert cfg2.TRAIN.DEVICE == "cpu"
+
+
+@pytest.mark.parametrize("metric", ["acc", "iou", "auroc"])
+def test_resolve_model_path_uses_metric_checkpoint(tmp_path, metric):
+    model_path = tmp_path / f"vega_best_{metric}.zip"
+    model_path.touch()
+    settings = CN({"DPATH_MODELS": str(tmp_path), "MINIO": {"USE": False}})
+
+    assert util_io.resolve_model_path(CN({"id": "vega"}), metric, settings) == model_path
+
+
+def test_resolve_model_path_rejects_missing_explicit_checkpoint(tmp_path):
+    model_path = tmp_path / "missing.zip"
+    inputs = CN({"id": "vega", "path": str(model_path)})
+
+    with pytest.raises(util_io.ModelNotFoundError, match="missing.zip"):
+        util_io.resolve_model_path(inputs, "acc", CN())

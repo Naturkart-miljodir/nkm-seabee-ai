@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from . import backbone_resnet
+from nrseabee.model import backbone_resnet
 
 # %% LOW-LV
 class _ASPPConv3x3(nn.Sequential):

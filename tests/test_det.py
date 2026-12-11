@@ -12,6 +12,8 @@ from nrseabee import (
     det_post_processing
 )
 
+pytestmark = pytest.mark.external_data
+
 
 @pytest.fixture
 def runner():
@@ -71,4 +73,3 @@ def test_det_chain(runner, datadir, inputdef, cfg):
         assert idef.exists(), "No output found"
 
         # TODO: Further checks on whether the output is as expected
-

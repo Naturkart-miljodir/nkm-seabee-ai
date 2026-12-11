@@ -1,22 +1,37 @@
 mode: train
 task: segmentation
 model:
-    id: spectrofly-vega-2022
-    network: unet  
-    # pretrained: my_pretrain_id
+    id: msi_spectrofly_20250414_yolo_marginal_loss_hierarchical
+    network: unet 
+    classifier_type: hierarchical  # hierarchical, flat
 dataset:
-    name: 2022_vega_msi_spectrofly
-    root: /nr/bamjo/jodata9/pro/seabee/data/2022_niva_vega/
-    # nodata: 0
-    images:
-        # bands: [0,1,2] #not supported yet
-        image_1:
-            image_path: MSI_SpectroFly/vega_south/KelpMap_S_20220818_NIRRERGB_comp.tif
-        image_2:
-            image_path: MSI_SpectroFly/vega_north/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
-    annotations: Kelpmap_Annotation_Add_DEEP.gpkg
-    test_areas: [3, 11]
-    val_areas: [2]
-    class_attr: lev1_name
-    code_attr: lev1_code
+    class_attr: lev3_name   # ignored if classifier_type is hierarchical
+    code_attr: lev3_code    # ignored if classifier_type is hierarchical
     area_attr: subareas
+    annotation_version: v1-2
+    class_definition_file: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/vega-s_2022_msi/class_codes_annotation_v1-2.csv  # postproc color table (optional)
+    datasets:
+        #
+        2022_vega_s_msi:
+            nodata: 0     
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+            root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+            images:
+                image_1:
+                    image_path: vega-s_2022_msi/KelpMap_S_20220818_NIRRERGB_comp.tif
+            annotations: vega-s_2022_msi/vega-s_2022_annotation.gpkg
+            test_areas: [3]
+            val_areas: [2]
+        #        
+        2022_vega_n_msi:
+            nodata: 0
+            band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+            root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+            images:
+                image_1:
+                    image_path: vega-n_2022_msi/KelpMap_N_20220819_NIRRERGB_comp_res009.tif
+            annotations: vega-n_2022_msi/vega-n_2022_annotation.gpkg
+            test_areas: [11]
+            val_areas: []
+
+ 

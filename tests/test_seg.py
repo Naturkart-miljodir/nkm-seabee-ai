@@ -12,6 +12,8 @@ from nrseabee import (
     seg_post_processing
 )
 
+pytestmark = pytest.mark.external_data
+
 
 @pytest.fixture
 def runner():

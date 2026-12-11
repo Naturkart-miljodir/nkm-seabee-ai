@@ -1,0 +1,28 @@
+mode: train
+task: segmentation
+model:
+    # id: msi_spectrofly_20250330_dev_yolo_marginal_loss_hierarchical # hierarchical
+    id: msi_spectrofly_20260217_hierarchical # hierarchical
+    network: unet
+    classifier_type: hierarchical  # hierarchical, flat
+dataset:
+    name: 2022_runde_msi_spectrofly
+    band_order: ["NIR_BROAD", "RED_EDGE_1", "RED", "GREEN", "BLUE"]
+    root: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/
+    nodata: 0
+    images:
+        # bands: [0,1,2] #not supported yet
+        image_1:
+            image_path: remoy_2022_msi/20220831_Remoy_0822_MS_120m_v2_transparent_reflectance_NIRRERGB.tif
+    # annotations: 2022-08-31_Remoy_Annotation.gpkg
+    annotations: remoy_2022_msi/remoy_2022_annotation.gpkg
+    annotation_version: v1-2
+    class_definition_file: /nr/bamjo/jodata5/pro/seabee/data/ml_training_data_annotation_v1-2/remoy_2022_msi/class_codes_annotation_v1-2.csv
+    test_areas: [5] #3
+    val_areas: [3] #5
+    class_attr: lev3_name   # ignored if classifier_type is hierarchical
+    code_attr: lev3_code    # ignored if classifier_type is hierarchical
+    area_attr: subareas
+
+
+    

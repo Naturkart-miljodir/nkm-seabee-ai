@@ -6,28 +6,34 @@ A config based semantic segmentation AI system for drone-based Norwegian coastal
 
 ## Setup
 
-The "setuptools" library is used to create an installable package which may be installed in a virtual environment like this:
+Install [uv](https://docs.astral.sh/uv/). Then create the environment and install the package:
 
 ```
-python3 -m venv env
-source env/bin/activate
-pip install -e .
+uv sync
 ```
 
-For torch one should check which version to install according to the compatible cuda verison, and install separately.
+This installs torch for CUDA 12.6 from the PyTorch index (see `pyproject.toml`). Run the CLIs with `uv run`, for example `uv run nrseabee_seg_train ...`, or activate `.venv`.
+
+### Optional THOR support
+
+`uv sync` installs SeaBee without THOR. To use `MODEL.NAME: thor`, install the
+optional dependencies:
+
+```bash
+uv sync --extra thor
+```
+
+The extra installs `thor-terratorch-ext` and its THOR/TerraTorch dependencies
+from the sources pinned in `pyproject.toml` and `uv.lock`. No sibling checkout
+is required. Use `uv run --extra thor nrseabee_seg_train ...` for THOR training.
+
+Without the extra, other models remain available. Selecting THOR raises an
+error with the install command. THOR model tests skip when the extra is absent.
 
 ## Test
 
-Install tox:
-
 ```
-pip install tox
-```
-
-and run test scheme with
-
-```
-tox
+uv run pytest
 ```
 
 ## Segmentation

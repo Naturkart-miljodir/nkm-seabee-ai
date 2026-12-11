@@ -1,19 +1,19 @@
 # %% LIB
 from pathlib import Path
 from typing import Union
-import random
 
 import click
 import numpy as np
 import pandas as pd
 import rasterio
 from PIL import Image
+
 Image.MAX_IMAGE_PIXELS = 1073741824
-from tabulate import tabulate
 from yacs.config import CfgNode as CN
 
-from nrseabee.seg_defaults import get_cfg_defaults
-from nrseabee.utils.util_seg import plot_stacked_hist
+from nrseabee.config import load_config
+from nrseabee.run_record import finish_run_record, start_run_record
+from nrseabee.utils.util_seg import aggregate_stats, compute_band_stats, plot_stacked_hist
 
 
 # %% FUNC
@@ -32,96 +32,120 @@ def read_pngGT_as_uint(fpath: Union[str, Path]) -> np.ndarray:
         gt = np.asarray(f, dtype=np.uint8)
     return gt
 
+
 def read_mmap(fpath: Union[str, Path], shape: tuple, dtype: np.dtype):
     img = np.memmap(fpath, dtype=dtype, mode="r", shape=shape)
     img = np.squeeze((np.moveaxis(img, 0, -1)))
     return img
 
 
-def perform_and_save_EDA(
-        dataset: CN,
-        bins: np.ndarray,
-        classes: list,
-        ignore_index: 255
-) -> pd.DataFrame:
-    dictIm = {}
+def perform_and_save_EDA(dataset: CN, bins: np.ndarray, classes: list, ignore_index: int = 255, nodata=None):
+    """Perform EDA on dataset.
 
-    hists = []
+    Returns:
+        df_eda: DataFrame with class histograms per subarea
+        histograms: List of histogram arrays
+        band_stats_per_area: Dict mapping area_id to band statistics
+    """
+    subarea_stats = {}
+    histograms = []
+    band_stats_per_area = {}
 
-    img_class_values = {}
-    for b in range(1, dataset["n_bands"] +1 ):
-        cl_dict = {}
-        for cl in classes:
-            area_dict ={}
-            for img_id, img_info in dataset.images.items():
-                area_dict[img_id] = 0
-            cl_dict[cl] = area_dict 
-        img_class_values[b] = cl_dict
-
-    for img_id, img_info in dataset.images.items():
-        fpath_img = img_info.mmap_path
-        fpath_gt = img_info.mmap_annotation_path
-
+    for area_id, area_info in dataset.images.items():
+        image_path = area_info.mmap_path
+        annotation_path = area_info.mmap_annotation_path
         if dataset.get("root") is not None:
-            fpath_img = Path(dataset.root) / fpath_img
-            fpath_gt = Path(dataset.root) / fpath_gt
+            image_path = Path(dataset.root) / image_path
+            annotation_path = Path(dataset.root) / annotation_path
 
-        bnameIm = fpath_img.stem
-        print(f"checking: {bnameIm}")
+        area_name = Path(image_path).stem
+        print(f"checking: {area_name}")
 
-        # img = read_tiff_with_rasterio(fpath_img, bands=None)
+        image = read_mmap(
+            image_path,
+            shape=(dataset.n_bands, area_info.height, area_info.width),
+            dtype=np.float32,
+        )
+        annotation = read_mmap(
+            annotation_path,
+            shape=(1, area_info.height, area_info.width),
+            dtype=np.uint8,
+        )
 
-        # gt = read_pngGT_as_uint(fpath_gt)
+        assert (annotation != ignore_index).any(), f"{area_name} has only ignore_values! ABORT! Remove bad subarea!"
 
-        img = read_mmap(fpath_img, 
-                        shape=(dataset.n_bands, img_info.height, img_info.width), 
-                        dtype=np.float32)
-        gt = read_mmap(fpath_gt, 
-                       shape=(1, img_info.height, img_info.width), 
-                       dtype=np.uint8)
+        histogram = np.histogram(annotation.ravel(), bins=bins, density=False)[0]
+        histogram_percent = np.round(histogram / histogram.sum() * 100, 2)
+        histograms.append(histogram)
 
-        for cl in np.unique(gt):
-            if cl != ignore_index:
-                ind = np.where(gt == cl)
-                for b in range(0, dataset["n_bands"]):
-                    img_b = img[:, :, b]
-                    mean_b = img_b[ind].mean()
-                    img_class_values[b+1][classes[cl]][img_id] = mean_b
-        
-        assert (gt != ignore_index).any(), str(bnameIm) + " has only ignore_values! ABORT! Remove bad subarea!"
-        hist = np.histogram(gt.ravel(), bins=bins, density=False)[0]
-        hist_perc = np.round(hist / hist.sum() * 100, 2)
-        hists.append(hist)
+        counts = dict(zip(classes, histogram))
+        percentages = dict(zip([c + "(%)" for c in classes], histogram_percent))
+        subarea_stats[area_name] = {"shape": image.shape, **counts, **percentages}
 
-        dictIm.setdefault(bnameIm, {"shape": img.shape})
-        dictIm[bnameIm].update(dict(zip(classes, hist)))
-        dictIm[bnameIm].update(dict(zip([c + "(%)" for c in classes], hist_perc)))
+        # Compute band statistics for this area
+        stats, n_pixels = compute_band_stats(image, nodata=nodata)
+        band_stats_per_area[area_id] = {"n_pixels": n_pixels, "bands": stats}
 
-    dfEDA = pd.DataFrame.from_dict(dictIm, orient="index")
-    return dfEDA, hists
+    df_eda = pd.DataFrame.from_dict(subarea_stats, orient="index")
+    return df_eda, histograms, band_stats_per_area
 
 
-def eda(dataset, cfg):
+def eda(idict, cfg):
+    dataset = idict.dataset
     dpath_eda = Path(cfg.DPATH_WORK) / "eda"
     dpath_eda.mkdir(exist_ok=True)
 
     bins = np.arange(0 - 0.5, len(dataset.classes) + 0.5)
     ignore_index = cfg.DATASET.IGNORE_INDEX
-    print("performing EDA...")
-    dfEDA, hists = perform_and_save_EDA(dataset, bins, dataset.classes, ignore_index)
+    nodata = dataset.get("nodata", None)
+
+    print("Performing EDA...")
+    if idict.model.classifier_type == "flat":  # hasattr(cfg.DATASET, 'name_attr'):
+        classes = dataset.classes
+    else:
+        classes = [f"{cl}_{len(str(code)) // 2}" for cl, code in zip(dataset.classes, dataset.codes)]
+    dfEDA, hists, band_stats_per_area = perform_and_save_EDA(dataset, bins, classes, ignore_index, nodata=nodata)
+
+    # Aggregate band statistics over train areas only. The aggregate feeds
+    # norm_mean/norm_std at train time, so including val/test areas would
+    # leak their pixel distribution into normalization.
+    train_area_ids = [
+        area_id for area_id in band_stats_per_area
+        if area_id not in dataset.test_areas + dataset.val_areas
+    ]
+    if not train_area_ids:
+        raise ValueError(
+            "No train areas left for aggregate band statistics: every area is "
+            "listed in test_areas or val_areas."
+        )
+    stats_list = [
+        {"stats": band_stats_per_area[area_id]["bands"], "n_pixels": band_stats_per_area[area_id]["n_pixels"]}
+        for area_id in train_area_ids
+    ]
+    agg_stats, total_pixels = aggregate_stats(stats_list)
+
+    # Build band_statistics as CfgNode structure
+    band_statistics = CN()
+    band_statistics.per_area = CN()
+    for area_id, area_stats in band_stats_per_area.items():
+        band_statistics.per_area[area_id] = CN()
+        band_statistics.per_area[area_id].n_pixels = area_stats["n_pixels"]
+        band_statistics.per_area[area_id].bands = area_stats["bands"]  # list of dicts is allowed
+    band_statistics.aggregate = CN()
+    band_statistics.aggregate.n_pixels = total_pixels
+    band_statistics.aggregate.bands = agg_stats  # list of dicts is allowed
+    idict.dataset.band_statistics = band_statistics
 
     fpath_hist = dpath_eda / "stacked_hist.png"
-    plot_stacked_hist(fpath_hist, hists, dfEDA.index.tolist(), dataset.classes)
+    plot_stacked_hist(fpath_hist, hists, dfEDA.index.tolist(), classes)
 
     # without IGNORE class
-    df_tmp = dfEDA.loc[:, dataset.classes]
+    df_tmp = dfEDA.loc[:, classes]
     df_tmp["sum"] = df_tmp.sum(axis=1)
-    a = df_tmp.iloc[:, :-1].div(df_tmp["sum"], axis=0) * 100
+    # a = df_tmp.iloc[:, :-1].div(df_tmp["sum"], axis=0) * 100
 
     bnamesTest = [
-        Path(dataset.images[k]["mmap_annotation_path"]).stem
-        for k in dataset.images.keys()
-        if k in dataset.test_areas
+        Path(dataset.images[k]["mmap_annotation_path"]).stem for k in dataset.images.keys() if k in dataset.test_areas
     ]
     bnamesTrain = [
         Path(dataset.images[k]["mmap_annotation_path"]).stem
@@ -129,15 +153,11 @@ def eda(dataset, cfg):
         if k not in dataset.test_areas + dataset.val_areas
     ]
 
-    dfTest = dfEDA.loc[bnamesTest, dataset.classes]
-    dfTest.loc["Test (%)"] = (
-        dfTest.sum(axis=0).div(dfTest.sum(axis=1).sum(), axis=0) * 100
-    )
+    dfTest = dfEDA.loc[bnamesTest, classes]
+    dfTest.loc["Test (%)"] = dfTest.sum(axis=0).div(dfTest.sum(axis=1).sum(), axis=0) * 100
 
-    dfTrain = dfEDA.loc[bnamesTrain, dataset.classes]
-    dfTrain.loc["Train (%)"] = (
-        dfTrain.sum(axis=0).div(dfTrain.sum(axis=1).sum(), axis=0) * 100
-    )
+    dfTrain = dfEDA.loc[bnamesTrain, classes]
+    dfTrain.loc["Train (%)"] = dfTrain.sum(axis=0).div(dfTrain.sum(axis=1).sum(), axis=0) * 100
 
     df_check = pd.concat([dfTrain.loc["Train (%)"], dfTest.loc["Test (%)"]], axis=1).T
     for k in df_check.columns:
@@ -146,54 +166,49 @@ def eda(dataset, cfg):
         if a < b * 0.1:
             print(f"Warning: class {k} is {a:.2f}% in Train, but {b:.2f}% in Test!!")
 
-    dfEDA.iloc[:,1+len(dataset.classes)].to_markdown(dpath_eda / "eda_count.txt")
-    dfEDA.iloc[:,-len(dataset.classes):].to_markdown(dpath_eda / "eda_percent.txt")
+    dfEDA.iloc[:, 0 : (1 + len(classes))].to_markdown(dpath_eda / "eda_count.txt")
+    dfEDA.iloc[:, -len(classes) :].to_markdown(dpath_eda / "eda_percent.txt")
     fpath_report = dpath_eda / "summary.csv"
     dfEDA.to_markdown(fpath_report)
     print(f"Report is written to: {fpath_report}")
-    print(tabulate(dfEDA.iloc[:,-len(dataset.classes):], headers="keys", tablefmt="psql"))
+    # print(tabulate(dfEDA.iloc[:,-len(classes):].T, headers="keys", tablefmt="psql"))
+
+    # Print samples per class
+    df_classes = dfTrain.keys()
+    nof_samples = []
+    for i, code in enumerate(idict.dataset.codes):
+        nof_samples.append(int(dfTrain.iloc[:-1, i].sum()))
+    df_to_print = pd.DataFrame({"code": idict.dataset.codes, "nof_samples": nof_samples, "classes": df_classes})
+    print("Train areas: ")
+    print(df_to_print)
+
+    df_classes = dfTest.keys()
+    nof_samples = []
+    for i, code in enumerate(idict.dataset.codes):
+        nof_samples.append(int(dfTest.iloc[:-1, i].sum()))
+    df_to_print = pd.DataFrame({"code": idict.dataset.codes, "nof_samples": nof_samples, "classes": df_classes})
+    print("   ")
+    print("Test areas: ")
+    print(df_to_print)
 
 
 # %% CLI
 @click.command()
-@click.argument("input", nargs=-1,
-                type=click.Path(exists=True, dir_okay=False))
-@click.option("--output", "-o", default=None,
-              type=click.Path(dir_okay=False),
-              help="Filename to write output")
-@click.option("--config", "-c", default=None, multiple=True,
-              type=click.Path(dir_okay=False))
+@click.argument("input", nargs=-1, type=click.Path(exists=True, dir_okay=False))
+@click.option("--output", "-o", default=None, type=click.Path(dir_okay=False), help="Filename to write output")
+@click.option("--config", "-c", default=None, multiple=True, type=click.Path(dir_okay=False))
 def cli(input, output, config):
-    cfg = get_cfg_defaults()
-    for c in config:
-        cfg.merge_from_file(c)
+    cfg, idict = load_config("eda", input_paths=input, config_paths=config)
+    run_record = start_run_record("eda", cfg, idict, input[0], output)
 
-    with open(input[0]) as fid:
-        idict = CN.load_cfg(fid)
-
-    for ifile in input[1:]:
-        idict.merge_from_file(ifile)
-
-    eda(idict.dataset, cfg)
+    eda(idict, cfg)
 
     if output is not None:
         with open(output, "w") as fid:
             fid.write(idict.dump())
 
-# %% ARGS
+    finish_run_record(run_record)
+
+
 if __name__ == "__main__":
-    def main(cfg):
-        cfg = get_cfg_defaults()
-        cfg.merge_from_file(args.config)
-        cfg.freeze()
-        eda(cfg)
-
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Perform basic image and GT check and report as summary.csv.")
-    parser.add_argument("--bands", "-b", required=True, type=int, nargs="+", help="type the bands for RGB, eg. 1 2 3")
-    parser.add_argument("--config", "-c", required=True, type=str, metavar="config.yaml", help="specify path to config file")
-    parser.add_argument("--show_random", action="store_true", help="type --show_random if want to visualize a random img&GT pair")
-    args = parser.parse_args()
-
-    main(args)
+    cli()
